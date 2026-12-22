@@ -307,7 +307,7 @@ fn save_locally(ed: Ed, id: String) {
         waiting.set_value(false);
         if saved.with_value(|s| *s != doc) {
             let ok = home::save_local(&id, &script::write(&doc));
-            ed.status.set(if ok { "저장됨" } else { "저장할 자리가 없어요. 산다 파일로 내보내 주세요" }.into());
+            ed.status.set(if ok { "저장됨" } else { "저장할 자리가 없어요. Sanda Proto 파일로 내보내 주세요" }.into());
             if ok {
                 saved.set_value(doc);
             }
@@ -350,7 +350,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
         spawn_local(async move {
             match js::read_text(&f).await.as_deref().and_then(home::from_file) {
                 Some(t) => insert(ed, script::parse(&t).0, Pt::default(), Some(middle(ed))),
-                None => ed.ui.say("그림이나 산다 파일을 놓아 주세요"),
+                None => ed.ui.say("그림이나 Sanda Proto 파일을 놓아 주세요"),
             }
         });
     };
@@ -392,7 +392,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
                 <IconButton name="sun" tip="밝게 / 어둡게" on_click=move |_| ed.ui.toggle_dark() />
                 <IconButton name="help" tip="사용법과 단축키 (?)" on_click=move |_| help.set(true) />
                 {on_server.then(|| view! { <button class="b" on:click=share>{icon("share")}<span>"공유"</span></button> })}
-                {embedded.then(|| view! { <button class="b" title="고친 내용은 이 파일에 저장되지 않아요" on:click=save_copy>"산다 파일로 저장"</button> })}
+                {embedded.then(|| view! { <button class="b" title="고친 내용은 이 파일에 저장되지 않아요" on:click=save_copy>"Sanda Proto 파일로 저장"</button> })}
                 <button class="b" on:click=move |_| { ed.playing.set(false); export.set(true) }>{icon("export")}<span>"내보내기"</span></button>
                 <button class="b primary" title="발표 화면 (P)" on:click=move |_| { ed.recording.set(false); ed.stop(); ed.detail.set(None); ed.mode.set(Mode::Present) }>{icon("play")}<span>"발표"</span></button>
             </header>

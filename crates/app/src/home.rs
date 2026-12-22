@@ -127,7 +127,7 @@ pub async fn read_doc(server: bool, id: &str) -> Result<String, Failure> {
     }
 }
 
-/// 산다 파일이나, 내보낸 HTML에서 문서를 꺼낸다.
+/// Sanda Proto 파일이나, 내보낸 HTML에서 문서를 꺼낸다.
 pub fn from_file(text: &str) -> Option<String> {
     let text = match text.find("id=\"sanda-doc\"") {
         Some(at) => {
@@ -185,7 +185,7 @@ pub fn Login(done: Callback<()>) -> impl IntoView {
         <main class="login" class:gone=gone>
             <Backdrop />
             <form on:submit=submit>
-                <h1 class="brand">"산다"</h1>
+                <h1 class="brand">"Sanda Proto"</h1>
                 <p>"그림으로 그린 절차가 "<br/>"살아 움직여요."</p>
                 <div class="rail" class:shake=move || wrong.with(|w| !w.is_empty()) style=move || format!("--at:{}", at.get())>
                     <i class="token"></i>
@@ -385,7 +385,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
         spawn_local(async move {
             match js::read_text(&f).await.as_deref().and_then(from_file) {
                 Some(t) => add(t),
-                None => ui.say("산다 파일(.sanda)이나 산다에서 내보낸 HTML만 열 수 있어요"),
+                None => ui.say("Sanda Proto 파일(.sanda)이나 Sanda Proto에서 내보낸 HTML만 열 수 있어요"),
             }
         });
     };
@@ -460,7 +460,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                 if let Some(f) = e.data_transfer().and_then(|d| d.files()).and_then(|f| f.get(0)) { import(f) }
             }>
             <aside class="nav">
-                <h1 class="brand">"산다"</h1>
+                <h1 class="brand">"Sanda Proto"</h1>
                 <Show when=move || server fallback=|| view! { <p class="hint">"문서는 이 브라우저에만 저장돼요. 다른 곳에서 쓰려면 파일로 내려받으세요."</p> }>
                     <h2>"작업공간"</h2>
                     <ul>
@@ -563,7 +563,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                     } />
                 </div>
                 <Show when=move || docs.with(|d| d.is_empty()) && (!server || home.with(|h| h.is_some()))>
-                    <div class="empty"><h3>"아직 문서가 없어요"</h3><p>"새 문서를 만들거나, 산다 파일을 여기에 끌어다 놓으세요."</p></div>
+                    <div class="empty"><h3>"아직 문서가 없어요"</h3><p>"새 문서를 만들거나, Sanda Proto 파일을 여기에 끌어다 놓으세요."</p></div>
                 </Show>
             </section>
             <ShareDialog home target=share open=sharing />

@@ -2,7 +2,7 @@
 name = "sanda"
 version.workspace = true
 edition.workspace = true
-description = "산다: 절차를 움직이는 그림으로 보여 주는 도구 (서버와 명령줄)"
+description = "Sanda Proto: 절차를 움직이는 그림으로 보여 주는 도구 (서버와 명령줄)"
 
 [dependencies]
 sanda-core = { path = "../core" }

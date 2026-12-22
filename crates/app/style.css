@@ -114,7 +114,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .login { position: relative; height: 100%; overflow: hidden auto; background: var(--bg); display: grid; align-items: center; }
 .login form { position: relative; width: min(430px, 100%); margin-left: clamp(0px, 7vw, 120px); padding: 28px; pointer-events: none; animation: rise .8s var(--out); }
 .login form > .rail, .login form input, .login form button { pointer-events: auto; }
-.login .brand { font-size: clamp(88px, 11vw, 148px); line-height: .95; letter-spacing: -.07em; margin-left: -.06em; }
+.login .brand { font-size: clamp(68px, 8vw, 112px); line-height: .88; letter-spacing: -.055em; margin-left: -.04em; width: min-content; overflow-wrap: normal; }
 .login form > p:not(.wrong) { font-size: clamp(20px, 2vw, 26px); font-weight: 600; line-height: 1.35; margin: 18px 0 34px; }
 .rail { --row: 88px; position: relative; padding-left: 46px; }
 .rail::before, .rail::after { content: ""; position: absolute; left: 9px; top: 44px; width: 10px; height: calc(var(--row) * 2); border-radius: 5px; background: var(--press); }
@@ -137,7 +137,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .library { height: 100%; display: grid; grid-template-columns: 244px minmax(0, 1fr); padding: 12px 0 0 12px; }
 .library.dropping .shelf { outline: 3px dashed var(--ink); outline-offset: -12px; }
 .nav { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 22px 12px 12px; background: var(--panel); border-radius: 26px; box-shadow: var(--lift); min-height: 0; overflow: auto; }
-.nav .brand { padding: 0 10px 14px; font-size: 40px; line-height: 1; letter-spacing: -.06em; }
+.nav .brand { padding: 0 10px 14px; font-size: 32px; line-height: 1.1; letter-spacing: -.05em; white-space: nowrap; }
 .nav h2 { font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 10px; }
 .nav li button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 14px; transition: background .15s; }
 .nav li button:hover { background: var(--soft); }

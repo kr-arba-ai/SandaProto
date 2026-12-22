@@ -1,4 +1,4 @@
-//! 산다 화면. 서버로 열면 로그인과 함께 쓰기가, 파일로 열면 혼자 쓰기가, 문서가 담겨 있으면 재생기가 된다.
+//! Sanda Proto 화면. 서버로 열면 로그인과 함께 쓰기가, 파일로 열면 혼자 쓰기가, 문서가 담겨 있으면 재생기가 된다.
 
 mod canvas;
 mod detail;
@@ -130,7 +130,7 @@ fn App() -> impl IntoView {
             Screen::Wait => ().into_any(),
             Screen::Login => view! { <home::Login done=Callback::new(move |_| route()) /> }.into_any(),
             Screen::Library => {
-                js::document().set_title("산다");
+                js::document().set_title("Sanda Proto");
                 view! { <home::Library server home open_doc=Callback::new(move |id| go(Some(id))) log_out=Callback::new(log_out) /> }.into_any()
             }
             Screen::Doc(place, doc) => view! { <Doc place doc busy back=Callback::new(move |_| go(None)) /> }.into_any(),
@@ -158,7 +158,7 @@ fn Doc(place: Home, doc: Document, busy: StoredValue<Option<Ed>>, back: Callback
     }
     Effect::new(move |_| {
         let name = ed.doc.with(|d| if d.title.is_empty() { "제목 없음".into() } else { d.title.clone() });
-        js::document().set_title(&format!("{name} - 산다"));
+        js::document().set_title(&format!("{name} - Sanda Proto"));
     });
     view! { <editor::Editor ed back /> }
 }

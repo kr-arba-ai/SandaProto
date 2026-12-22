@@ -2,7 +2,7 @@
 name = "sanda-app"
 version.workspace = true
 edition.workspace = true
-description = "산다 화면: 브라우저에서 도는 편집기와 재생기 (WebAssembly)"
+description = "Sanda Proto 화면: 브라우저에서 도는 편집기와 재생기 (WebAssembly)"
 
 [dependencies]
 sanda-core = { path = "../core" }

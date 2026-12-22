@@ -1,4 +1,4 @@
-//! 산다 스크립트: 사람이 읽고 쓰는 문서 형식이자 저장 파일 형식(`.sanda`).
+//! Sanda Proto 스크립트: 사람이 읽고 쓰는 문서 형식이자 저장 파일 형식(`.sanda`).
 //!
 //! ```text
 //! 절차 "주문"
@@ -1078,7 +1078,7 @@ pub fn highlight(line: &str) -> Vec<(Range<usize>, char)> {
     out
 }
 
-/// 다른 AI에게 절차를 산다 스크립트로 써 달라고 부탁할 때 쓰는 안내문.
+/// 다른 AI에게 절차를 Sanda Proto 스크립트로 써 달라고 부탁할 때 쓰는 안내문.
 pub const AI_PROMPT: &str = include_str!("ai_prompt.txt");
 
 #[cfg(test)]

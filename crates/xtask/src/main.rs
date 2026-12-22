@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let app = root.join("crates/app");
     let page = sanda_core::page::Page {
-        title: "산다",
+        title: "Sanda Proto",
         style: &std::fs::read_to_string(app.join("style.css"))?,
         doc: None,
         wasm: &packed,

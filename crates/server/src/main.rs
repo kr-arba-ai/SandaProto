@@ -35,7 +35,7 @@ impl App {
     }
 }
 
-const HELP: &str = "산다: 절차를 움직이는 그림으로 보여 주는 도구
+const HELP: &str = "Sanda Proto: 절차를 움직이는 그림으로 보여 주는 도구
 
   sanda                          서버를 켜고 브라우저를 엽니다
       --port 8787                포트 (쓰는 중이면 다음 번호를 찾습니다)
@@ -132,7 +132,7 @@ fn run() -> Result<(), String> {
             // 화면에서 내보낼 때처럼 진행 기록은 빼고 담는다.
             let text = if doc.runs.is_empty() { text } else { doc.runs.clear(); script::write(&doc) };
             let title = doc.title;
-            let html = page::embed(APP, if title.is_empty() { "산다" } else { &title }, &text);
+            let html = page::embed(APP, if title.is_empty() { "Sanda Proto" } else { &title }, &text);
             write(file, rest, "html", &html.ok_or("화면 파일이 올바르지 않습니다. `cargo bundle` 을 먼저 실행해 주세요")?)
         }
         _ => Err(HELP.into()),
@@ -196,7 +196,7 @@ async fn serve(args: &Args) -> Result<(), String> {
     let (listener, port) = listener.ok_or(format!("{want} 부터 스무 개 포트를 모두 쓸 수 없습니다"))?;
     let _sign = service::Sign::put(path, port, &app.key).map_err(|e| format!("{path} 옆에 파일을 만들지 못했습니다: {e}"))?;
     let url = service::url(port);
-    println!("산다가 열렸습니다: {url}\n아이디 user1 ~ user10, 비밀번호 1234 (개발용)\n저장 위치: {path}\n끝내려면 Ctrl+C");
+    println!("Sanda Proto가 열렸습니다: {url}\n아이디 user1 ~ user10, 비밀번호 1234 (개발용)\n저장 위치: {path}\n끝내려면 Ctrl+C");
     if lan {
         println!("같은 네트워크에서 이 컴퓨터의 주소로 접속할 수 있습니다. 비밀번호가 단순하니 믿을 수 있는 네트워크에서만 쓰세요.");
     }

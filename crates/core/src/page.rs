@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn document_survives_embedding() {
-        let page = Page { title: "산다", style: "", doc: None, wasm: "AA", glue: "", boot: "" };
+        let page = Page { title: "Sanda Proto", style: "", doc: None, wasm: "AA", glue: "", boot: "" };
         let doc = "제목 \"100%3C </script><script>alert(1)\"\n절차 a\n  a -> b";
         let html = embed(&page.html(), "a<b", doc).unwrap();
         assert!(!html.contains("alert(1)</"));

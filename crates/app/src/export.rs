@@ -1,4 +1,4 @@
-//! 내보내기: 재생되는 HTML, 움직이는 SVG, GIF, PNG, 산다 파일.
+//! 내보내기: 재생되는 HTML, 움직이는 SVG, GIF, PNG, Sanda Proto 파일.
 
 use crate::js;
 use crate::state::*;
@@ -24,20 +24,20 @@ const KINDS: [(Kind, &str, &str); 5] = [
     (Kind::Gif, "GIF", "메신저, 문서, 슬라이드에 넣기 좋아요"),
     (Kind::Svg, "움직이는 SVG", "크게 키워도 선명해요. 웹과 README에 넣기 좋아요"),
     (Kind::Png, "PNG 그림", "단계 번호가 적힌 정지 그림. 인쇄물에 좋아요"),
-    (Kind::File, "산다 파일", "다시 열어 고칠 수 있는 원본이에요"),
+    (Kind::File, "Sanda Proto 파일", "다시 열어 고칠 수 있는 원본이에요"),
 ];
 
 pub fn file_name(title: &str, ext: &str) -> String {
     let safe: String = title.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let safe = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("{}.{ext}", if safe.is_empty() { "산다" } else { &safe })
+    format!("{}.{ext}", if safe.is_empty() { "Sanda Proto" } else { &safe })
 }
 
 /// 지금 돌고 있는 앱 자신에 문서를 담아 새 HTML을 만든다.
 fn standalone(doc: &Document) -> String {
     // 웹페이지는 널리 보내는 것이므로 누가 무엇을 끝냈는지는 빼고 양식만 담는다.
     let doc = &Document { runs: vec![], ..doc.clone() };
-    let title = if doc.title.is_empty() { "산다" } else { &doc.title };
+    let title = if doc.title.is_empty() { "Sanda Proto" } else { &doc.title };
     Page {
         title,
         style: &js::element_text("sanda-style"),
@@ -291,7 +291,7 @@ pub fn ExportDialog(ed: Ed, open: RwSignal<bool>) -> impl IntoView {
                         {move || match preview() {
                             Some(s) => view! { <div class="paper" inner_html=s></div> }.into_any(),
                             None if kind.get() == Kind::Html => view! { <p>"받는 사람은 설치도 로그인도 필요 없어요."<br/>"파일을 열고 Space로 재생, ← →로 한 단계씩 넘겨요."</p> }.into_any(),
-                            None => view! { <p>"메모장으로도 열리는 글 파일이에요."<br/>"산다 화면에 끌어다 놓으면 다시 열려요."</p> }.into_any(),
+                            None => view! { <p>"메모장으로도 열리는 글 파일이에요."<br/>"Sanda Proto 화면에 끌어다 놓으면 다시 열려요."</p> }.into_any(),
                         }}
                     </div>
                     <Show when=picture>
