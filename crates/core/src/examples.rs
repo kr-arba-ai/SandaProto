@@ -6,7 +6,7 @@ pub struct Example {
     pub script: &'static str,
 }
 
-pub const ALL: [Example; 4] = [
+pub const ALL: [Example; 5] = [
     Example {
         name: "카페 주문",
         about: "이어지는 절차와 동시에 도는 절차",
@@ -26,6 +26,11 @@ pub const ALL: [Example; 4] = [
         name: "입사 첫날",
         about: "한 번에 여러 곳으로 보내고 모으기",
         script: include_str!("../../../examples/입사첫날.sanda"),
+    },
+    Example {
+        name: "신입 입사 체크",
+        about: "담당과 기한이 있는 업무 체크리스트",
+        script: include_str!("../../../examples/입사체크.sanda"),
     },
 ];
 

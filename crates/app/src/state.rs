@@ -127,6 +127,10 @@ pub struct Ed {
     pub scene: Memo<Arc<Scene>>,
     pub plan: Memo<Arc<Plan>>,
     pub can_edit: RwSignal<bool>,
+    /// 할 일을 끝냈다고 표시할 수 있는가
+    pub can_check: RwSignal<bool>,
+    /// 서버에 로그인한 내 이름
+    pub me: RwSignal<String>,
     pub mode: RwSignal<Mode>,
 
     pub sel: RwSignal<Sel>,
@@ -140,6 +144,8 @@ pub struct Ed {
     pub editing: RwSignal<Option<Sel>>,
     /// 자세히 보고 있는 노드
     pub detail: RwSignal<Option<String>>,
+    /// 할 일을 체크하고 있는 진행
+    pub run: RwSignal<Option<String>>,
 
     pub scope: RwSignal<Scope>,
     pub t: RwSignal<f32>,
@@ -184,6 +190,8 @@ impl Ed {
             scene,
             plan,
             can_edit: RwSignal::new(true),
+            can_check: RwSignal::new(true),
+            me: RwSignal::new(String::new()),
             mode: RwSignal::new(Mode::Edit),
             sel: RwSignal::new(Sel::None),
             proc: RwSignal::new(first),
@@ -192,6 +200,7 @@ impl Ed {
             record_from: RwSignal::new(None),
             editing: RwSignal::new(None),
             detail: RwSignal::new(None),
+            run: RwSignal::new(None),
             scope,
             t: RwSignal::new(0.0),
             playing: RwSignal::new(false),
@@ -214,11 +223,27 @@ impl Ed {
 
     // ───────── 고치기 ─────────
 
-    /// 문서를 고치는 유일한 길. `tag` 가 같은 변경이 잇따르면 실행 취소 한 번으로 묶는다.
+    /// 문서를 고치는 길. `tag` 가 같은 변경이 잇따르면 실행 취소 한 번으로 묶는다.
     pub fn edit(&self, tag: &str, f: impl FnOnce(&mut Document)) {
         if !self.can_edit.get_untracked() {
-            return self.ui.say("보기만 할 수 있는 문서예요");
+            return self.ui.say(if self.can_check.get_untracked() { "할 일을 체크만 할 수 있는 문서예요" } else { "보기만 할 수 있는 문서예요" });
         }
+        self.change(tag, f);
+    }
+
+    /// 고른 진행에서 할 일 하나를 끝냈다고, 또는 아직이라고 표시한다.
+    pub fn check(&self, node: &str, todo: &str, done: bool) {
+        let Some(id) = self.run.get_untracked().filter(|_| self.can_check.get_untracked()) else { return };
+        self.change("", |d| {
+            let Some(r) = d.run_mut(&id) else { return };
+            r.checks.retain(|c| c.node != node || c.todo != todo);
+            if done {
+                r.checks.push(Check { node: node.into(), todo: todo.into(), by: self.me.get_untracked(), on: crate::work::today() });
+            }
+        });
+    }
+
+    fn change(&self, tag: &str, f: impl FnOnce(&mut Document)) {
         let before = self.doc.get_untracked();
         let mut after = before.clone();
         f(&mut after);
@@ -276,6 +301,9 @@ impl Ed {
             if self.detail.get_untracked().is_some_and(|id| d.node(&id).is_none()) {
                 self.detail.set(None);
             }
+            if self.run.get_untracked().is_some_and(|id| d.run(&id).is_none()) {
+                self.run.set(None);
+            }
             let alive = |id: &u32| d.proc(*id).is_some();
             if !self.proc.get_untracked().as_ref().is_some_and(alive) {
                 let first = d.procs.first().map(|p| p.id);
@@ -300,7 +328,7 @@ impl Ed {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.undo.with(|u| !u.is_empty())
+        self.can_edit.get() && self.undo.with(|u| !u.is_empty())
     }
     pub fn can_redo(&self) -> bool {
         self.redo.with(|u| !u.is_empty())

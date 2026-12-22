@@ -35,6 +35,8 @@ pub fn file_name(title: &str, ext: &str) -> String {
 
 /// 지금 돌고 있는 앱 자신에 문서를 담아 새 HTML을 만든다.
 fn standalone(doc: &Document) -> String {
+    // 웹페이지는 널리 보내는 것이므로 누가 무엇을 끝냈는지는 빼고 양식만 담는다.
+    let doc = &Document { runs: vec![], ..doc.clone() };
     let title = if doc.title.is_empty() { "산다" } else { &doc.title };
     Page {
         title,

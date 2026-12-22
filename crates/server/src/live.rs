@@ -63,9 +63,9 @@ impl Room {
             Some(ToClient::Peers { peers: peers.iter().filter(|p| p.conn != me).cloned().collect() })
         });
     }
-    fn welcome(&self, conn: u32, role: Role) -> ToClient {
+    fn welcome(&self, conn: u32, me: User, role: Role) -> ToClient {
         let body = Body { text: body_text(&self.hub.doc), assets: self.hub.doc.assets.clone() };
-        ToClient::Welcome { conn, role, rev: self.hub.rev, body }
+        ToClient::Welcome { conn, me, role, rev: self.hub.rev, body }
     }
 }
 
@@ -120,9 +120,10 @@ impl App {
         let id = rooms.next;
         let room = rooms.open.get_mut(doc)?;
         let (tx, rx) = mpsc::channel(BACKLOG);
+        let me = user.clone();
         let peer = Peer { conn: id, user, cursor: None, selected: vec![] };
         room.conns.insert(id, Conn { tx, peer, role });
-        let hello = room.welcome(id, role);
+        let hello = room.welcome(id, me, role);
         send(&mut room.conns, |c| (c == id).then(|| hello.clone()));
         room.everyone();
         Some((id, rx))
@@ -149,18 +150,18 @@ impl App {
                 room.everyone();
             }
             ToServer::Edit { base, body } => {
-                let (role, user) = (c.role, c.peer.user.id.clone());
-                if !role.can_edit() {
+                let (role, me) = (c.role, c.peer.user.clone());
+                if !role.can_check() {
                     return true;
                 }
-                let assets = body.assets.clone();
+                let assets = if role.can_edit() { body.assets.clone() } else { BTreeMap::new() };
                 let edit = read_body(body, &room.hub.doc.assets);
-                if room.hub.apply(base, edit).is_none() {
-                    let hello = room.welcome(conn, role);
+                if room.hub.apply(base, edit, &me.name, role.can_edit()).is_none() {
+                    let hello = room.welcome(conn, me, role);
                     send(&mut room.conns, |id| (id == conn).then(|| hello.clone()));
                     return true;
                 }
-                room.unsaved = Some(user);
+                room.unsaved = Some(me.id);
                 let (rev, text) = (room.hub.rev, body_text(&room.hub.doc));
                 send(&mut room.conns, |id| {
                     let ack = id == conn;

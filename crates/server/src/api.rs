@@ -34,6 +34,7 @@ type Res<T> = Result<T, Fail>;
 type S = State<Arc<App>>;
 
 const NOT_FOUND: Fail = Fail(StatusCode::NOT_FOUND, "찾을 수 없거나 볼 권한이 없어요");
+const NO_USER: Fail = Fail(StatusCode::NOT_FOUND, "그 아이디를 쓰는 사람이 없어요. 아이디를 다시 확인해 주세요");
 const FORBIDDEN: Fail = Fail(StatusCode::FORBIDDEN, "이 일을 할 권한이 없어요");
 
 fn token(h: &HeaderMap) -> Option<&str> {
@@ -66,23 +67,29 @@ fn set_cookie(value: &str, age: i64) -> [(header::HeaderName, String); 1] {
     [(header::SET_COOKIE, format!("{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}"))]
 }
 
-async fn login(State(app): S, Json(l): Json<Login>) -> Res<Response> {
-    {
-        let mut tries = app.tries.lock().unwrap();
+impl App {
+    /// 1분에 `max` 번까지만. 비밀번호나 아이디를 하나씩 맞혀 보지 못하게 한다.
+    fn slow_down(&self, key: String, max: u32) -> Res<()> {
+        let mut tries = self.tries.lock().unwrap();
         tries.retain(|_, t| t.1.elapsed() < Duration::from_secs(60));
-        let t = tries.entry(l.id.clone()).or_insert((0, Instant::now()));
+        let t = tries.entry(key).or_insert((0, Instant::now()));
         t.0 += 1;
-        if t.0 > 10 {
+        if t.0 > max {
             return Err(Fail(StatusCode::TOO_MANY_REQUESTS, "시도가 너무 많아요. 1분 뒤 다시 해 주세요"));
         }
+        Ok(())
     }
+}
+
+async fn login(State(app): S, Json(l): Json<Login>) -> Res<Response> {
+    app.slow_down(format!("로그인 {}", l.id), 10)?;
     let hash = app.db.lock().unwrap().password_hash(&l.id)?;
     let password = l.password;
     let ok = tokio::task::spawn_blocking(move || db::verify(hash.as_deref(), &password)).await.unwrap_or(false);
     if !ok {
         return Err(Fail(StatusCode::UNAUTHORIZED, "아이디나 비밀번호가 맞지 않아요"));
     }
-    app.tries.lock().unwrap().remove(&l.id);
+    app.tries.lock().unwrap().remove(&format!("로그인 {}", l.id));
     let t = app.db.lock().unwrap().start_session(&l.id)?;
     Ok((set_cookie(&t, 30 * 24 * 3600), StatusCode::NO_CONTENT).into_response())
 }
@@ -105,6 +112,13 @@ impl App {
     }
     fn own_space(&self, space: &str, me: &User) -> Res<()> {
         if self.space_role(space, me)? == Role::Owner { Ok(()) } else { Err(FORBIDDEN) }
+    }
+    /// 문서가 든 작업공간의 소유자인가. 문서를 볼 수도 없으면 실패한다.
+    fn owns_doc(&self, doc: &str, me: &User) -> Res<bool> {
+        let db = self.db.lock().unwrap();
+        db.role_in_doc(doc, &me.id)?.ok_or(NOT_FOUND)?;
+        let space = db.space_of(doc)?.ok_or(NOT_FOUND)?;
+        Ok(db.role_in_space(&space, &me.id)? == Some(Role::Owner))
     }
     fn kick_space(&self, space: &str, user: Option<&str>, deleted: bool) -> Res<()> {
         let docs = self.db.lock().unwrap().docs_in(space)?;
@@ -132,13 +146,52 @@ async fn delete_space(State(app): S, Me(me): Me, Path(id): Path<String>) -> Res<
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// 초대할 사람을 아이디로 찾는다. 전체 목록은 누구에게도 주지 않는다.
+async fn find_user(State(app): S, Me(me): Me, Path(id): Path<String>) -> Res<Json<User>> {
+    app.slow_down(format!("찾기 {}", me.id), 30)?;
+    let found = app.db.lock().unwrap().find_user(id.trim())?;
+    found.map(Json).ok_or(NO_USER)
+}
+
+async fn doc_share(State(app): S, Me(me): Me, Path(id): Path<String>) -> Res<Json<DocShare>> {
+    app.flush();
+    let manage = app.owns_doc(&id, &me)?;
+    Ok(Json(app.db.lock().unwrap().doc_share(&id, manage)?))
+}
+
+async fn set_doc_member(State(app): S, Me(me): Me, Path(id): Path<String>, Json(i): Json<Invite>) -> Res<StatusCode> {
+    if !app.owns_doc(&id, &me)? {
+        return Err(FORBIDDEN);
+    }
+    if i.user == me.id || i.role == Role::Owner {
+        return Err(Fail(StatusCode::BAD_REQUEST, "소유자는 바꿀 수 없어요"));
+    }
+    app.slow_down(format!("찾기 {}", me.id), 30)?;
+    if !app.db.lock().unwrap().set_doc_member(&id, &i.user, i.role)? {
+        return Err(NO_USER);
+    }
+    app.kick(&id, Some(&i.user), false);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// 소유자가 공유를 거두거나, 공유받은 사람이 스스로 뺀다.
+async fn remove_doc_member(State(app): S, Me(me): Me, Path((id, user)): Path<(String, String)>) -> Res<StatusCode> {
+    if !app.owns_doc(&id, &me)? && user != me.id {
+        return Err(FORBIDDEN);
+    }
+    app.db.lock().unwrap().remove_doc_member(&id, &user)?;
+    app.kick(&id, Some(&user), false);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn set_member(State(app): S, Me(me): Me, Path(id): Path<String>, Json(i): Json<Invite>) -> Res<StatusCode> {
     app.own_space(&id, &me)?;
+    app.slow_down(format!("찾기 {}", me.id), 30)?;
     if i.user == me.id || i.role == Role::Owner {
         return Err(Fail(StatusCode::BAD_REQUEST, "소유자는 바꿀 수 없어요"));
     }
     if !app.db.lock().unwrap().set_member(&id, &i.user, i.role)? {
-        return Err(Fail(StatusCode::NOT_FOUND, "그런 사용자가 없어요"));
+        return Err(NO_USER);
     }
     app.kick_space(&id, Some(&i.user), false)?;
     Ok(StatusCode::NO_CONTENT)
@@ -175,8 +228,10 @@ async fn read_doc(State(app): S, Me(me): Me, Path(id): Path<String>) -> Res<Json
 }
 
 async fn delete_doc(State(app): S, Me(me): Me, Path(id): Path<String>) -> Res<StatusCode> {
-    let role = app.db.lock().unwrap().role_in_doc(&id, &me.id)?.ok_or(NOT_FOUND)?;
-    if !role.can_edit() {
+    app.db.lock().unwrap().role_in_doc(&id, &me.id)?.ok_or(NOT_FOUND)?;
+    // 문서 하나만 공유받은 사람은 고칠 수 있어도 지울 수는 없다.
+    let space = app.db.lock().unwrap().space_of(&id)?.ok_or(NOT_FOUND)?;
+    if !app.db.lock().unwrap().role_in_space(&space, &me.id)?.is_some_and(Role::can_edit) {
         return Err(FORBIDDEN);
     }
     app.db.lock().unwrap().delete_doc(&id)?;
@@ -238,6 +293,9 @@ pub fn router(app: Arc<App>, page: String) -> Router {
         .route("/api/spaces/{id}/members/{user}", delete(remove_member))
         .route("/api/spaces/{id}/docs", post(create_doc))
         .route("/api/docs/{id}", get(read_doc).delete(delete_doc))
+        .route("/api/docs/{id}/members", get(doc_share).post(set_doc_member))
+        .route("/api/docs/{id}/members/{user}", delete(remove_doc_member))
+        .route("/api/users/{id}", get(find_user))
         .route("/api/control/{key}/{what}", post(control))
         .route("/ws/{id}", get(socket))
         .layer(DefaultBodyLimit::max(MAX_BODY))

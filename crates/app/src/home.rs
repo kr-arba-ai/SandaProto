@@ -310,6 +310,9 @@ fn Composer(#[prop(into)] make: Callback<String>) -> impl IntoView {
     }
 }
 
+/// 문서 하나씩 공유받은 것을 모아 보이는 자리. 진짜 작업공간은 아니다.
+const GIVEN: &str = "@shared";
+
 /// 문서 목록 화면. `home` 이 있으면 서버, 없으면 이 브라우저.
 #[component]
 pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callback<String>, log_out: Callback<()>) -> impl IntoView {
@@ -318,7 +321,11 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
     let local = RwSignal::new(if server { vec![] } else { local_list() });
     let space = Memo::new(move |_| {
         home.with(|h| {
-            let s = &h.as_ref()?.spaces;
+            let h = h.as_ref()?;
+            if picked.with(|p| p == GIVEN) && !h.shared.is_empty() {
+                return Some(wire::Space { id: GIVEN.into(), name: "공유받은 문서".into(), role: wire::Role::Viewer, members: vec![], docs: h.shared.clone() });
+            }
+            let s = &h.spaces;
             s.iter().find(|s| s.id == picked.get()).or(s.first()).cloned()
         })
     });
@@ -330,7 +337,8 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
     let can_edit = move || !server || space.with(|s| s.as_ref().is_some_and(|s| s.role.can_edit()));
     let owner = move || space.with(|s| s.as_ref().is_some_and(|s| s.role == wire::Role::Owner));
     let sharing = RwSignal::new(false);
-    let share_id = RwSignal::new(String::new());
+    let share = RwSignal::new(Shared::Space(String::new()));
+    let given = move || space.with(|s| s.as_ref().is_some_and(|s| s.id == GIVEN));
 
     let refresh = move || {
         if picked.try_get_untracked().is_none() {
@@ -399,7 +407,12 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
         close_pops();
         spawn_local(async move {
             let r = match read_doc(server, &id).await {
-                Ok(t) => create(&to, t).await,
+                Ok(t) => {
+                    // 복사본은 새로 쓸 양식이므로 앞사람의 진행 기록은 가져가지 않는다.
+                    let mut d = script::parse(&t).0;
+                    let text = if d.runs.is_empty() { t } else { d.runs.clear(); script::write(&d) };
+                    create(&to, text).await
+                }
                 Err(e) => Err(e),
             };
             match r {
@@ -460,6 +473,11 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                                 </button></li>
                             }
                         }).collect_view()}
+                        <Show when=move || home.with(|h| h.as_ref().is_some_and(|h| !h.shared.is_empty()))>
+                            <li><button class:on=given on:click=move |_| { picked.set(GIVEN.into()); js::save("sanda.space", GIVEN); }>
+                                <span>"공유받은 문서"</span><small>{move || home.with(|h| h.as_ref().map(|h| format!("{}개", h.shared.len())))}</small>
+                            </button></li>
+                        </Show>
                     </ul>
                     <button class="b" on:click=new_space>{icon("plus")}"작업공간 만들기"</button>
                 </Show>
@@ -483,9 +501,9 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                         (true, ..) => view! { <h2>{move || space.get().map(|s| s.name)}</h2> }.into_any(),
                         _ => view! { <h2>"내 문서"</h2> }.into_any(),
                     }}
-                    <Show when=move || server && space.with(|s| s.is_some())>
+                    <Show when=move || server && space.with(|s| s.is_some()) && !given()>
                         <span class="people">{move || space.get().map(|s| s.members.into_iter().take(6).map(|m| view! { <Avatar user=m.user /> }).collect_view())}</span>
-                        <button class="b" on:click=move |_| { share_id.set(space.get_untracked().map(|s| s.id).unwrap_or_default()); sharing.set(true) }>{icon("share")}"공유"</button>
+                        <button class="b" on:click=move |_| { share.set(Shared::Space(space.get_untracked().map(|s| s.id).unwrap_or_default())); sharing.set(true) }>{icon("share")}"공유"</button>
                         <Pop glyph="more" label="" tip="작업공간 메뉴" button="ib">
                             {move || space.get().map(|s| if s.role == wire::Role::Owner {
                                 view! { <button class="item danger" on:click=move |_| {
@@ -504,7 +522,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                         </Pop>
                     </Show>
                     <span class="grow"></span>
-                    <Show when=can_edit fallback=|| view! { <span class="muted">"보기만 할 수 있는 작업공간이에요"</span> }>
+                    <Show when=can_edit fallback=move || view! { <span class="muted">{move || if given() { "다른 사람이 문서 하나씩 공유해 준 것들이에요" } else { "문서를 만들거나 지울 수 없는 작업공간이에요" }}</span> }>
                         <button class="b" on:click=move |_| js::pick_file(".sanda,.txt,.html", import)>{icon("file")}"파일 열기"</button>
                         <Pop label="예제로 시작" tip="예제를 새 문서로 만들기" button="b">
                             {examples::ALL.map(|e| view! { <button class="item two" on:click=move |_| { close_pops(); add(e.script.into()) }><b>{e.name}</b><small>{e.about}</small></button> }).collect_view()}
@@ -524,6 +542,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                                 <div class="row">
                                     <div class="grow"><h3>{title.clone()}</h3><small>{ago(d.updated)}{(!d.updated_by.is_empty()).then(|| format!(" · {}", d.updated_by))}</small></div>
                                     <Pop glyph="more" label="" tip="문서 메뉴" button="ib">
+                                        <Show when=move || server && owner()><button class="item" on:click=move |_| { close_pops(); share.set(Shared::Doc(id.get_value())); sharing.set(true) }>"이 문서만 공유"</button></Show>
                                         <Show when=can_edit><button class="item" on:click=move |_| copy_to(id.get_value(), shelf(), "복제했어요")>"복제"</button></Show>
                                         {move || home.with(|h| h.as_ref().map(|h| h.spaces.iter().filter(|s| s.role.can_edit() && space.with(|x| x.as_ref().is_none_or(|x| x.id != s.id))).map(|s| {
                                             let to = Shelf::Space(s.id.clone());
@@ -531,6 +550,12 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                                         }).collect_view()))}
                                         <button class="item" on:click=move |_| save_file(id.get_value())>"파일로 내려받기"</button>
                                         <Show when=can_edit><button class="item danger" on:click=move |_| delete(info.get_value())>"지우기"</button></Show>
+                                        <Show when=given><button class="item danger" on:click=move |_| {
+                                            close_pops();
+                                            let Some(me) = mine() else { return };
+                                            let path = format!("/api/docs/{}/members/{}", id.get_value(), me.id);
+                                            ui.ask.set(Some(("이 문서를 공유받은 목록에서 뺄까요? 다시 보려면 새로 공유받아야 해요.".into(), Callback::new(move |_| act("DELETE", path.clone(), None, "뺐어요")))));
+                                        }>"목록에서 빼기"</button></Show>
                                     </Pop>
                                 </div>
                             </article>
@@ -541,7 +566,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                     <div class="empty"><h3>"아직 문서가 없어요"</h3><p>"새 문서를 만들거나, 산다 파일을 여기에 끌어다 놓으세요."</p></div>
                 </Show>
             </section>
-            <ShareDialog home id=share_id open=sharing />
+            <ShareDialog home target=share open=sharing />
         </main>
     }
 }
@@ -586,66 +611,153 @@ fn Thumb(server: bool, id: String) -> impl IntoView {
     }
 }
 
-/// 작업공간에 사람을 부르고 권한을 정한다.
+/// 무엇을 공유하는가.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Shared {
+    Space(String),
+    Doc(String),
+}
+
+const ROLES: [(&str, wire::Role); 3] = [("editor", wire::Role::Editor), ("checker", wire::Role::Checker), ("viewer", wire::Role::Viewer)];
+
 #[component]
-pub fn ShareDialog(home: RwSignal<Option<wire::Home>>, id: RwSignal<String>, open: RwSignal<bool>) -> impl IntoView {
+fn RolePick(value: wire::Role, #[prop(into)] on_pick: Callback<wire::Role>) -> impl IntoView {
+    view! {
+        <select aria-label="권한" on:change=move |e| {
+            let v = event_target_value(&e);
+            if let Some(r) = ROLES.iter().find(|r| r.0 == v) { on_pick.run(r.1) }
+        }>
+            {ROLES.map(|(id, r)| view! { <option value=id selected=r == value>{r.label()}</option> }).collect_view()}
+        </select>
+    }
+}
+
+/// 작업공간이나 문서 하나에 사람을 부르고 권한을 정한다. 사람은 아이디를 아는 때에만 찾을 수 있다.
+#[component]
+pub fn ShareDialog(home: RwSignal<Option<wire::Home>>, target: RwSignal<Shared>, open: RwSignal<bool>) -> impl IntoView {
     let ui = ui();
-    let space = Memo::new(move |_| home.with(|h| h.as_ref()?.spaces.iter().find(|s| s.id == id.get()).cloned()));
-    let owner = move || space.with(|s| s.as_ref().is_some_and(|s| s.role == wire::Role::Owner));
+    // 문서일 때만 쓴다.
+    let doc = RwSignal::new(None::<wire::DocShare>);
     let role = RwSignal::new(wire::Role::Editor);
     let who = RwSignal::new(String::new());
+    let found = RwSignal::new(None::<wire::User>);
+    let wrong = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let load = move || async move {
+        let Some(at) = target.try_get_untracked() else { return };
+        let done = match &at {
+            Shared::Space(_) => load_home(home).await,
+            Shared::Doc(id) => call("GET", &format!("/api/docs/{id}/members"), None).await.and_then(|r| {
+                let share = serde_json::from_str(&r).map_err(|e| (0, e.to_string()))?;
+                if target.try_get_untracked().as_ref() == Some(&at) {
+                    doc.set(Some(share));
+                }
+                Ok(())
+            }),
+        };
+        if let Err((_, m)) = done {
+            ui.say(m);
+        }
+    };
+    let clear = move || {
+        who.set(String::new());
+        found.set(None);
+        wrong.set(String::new());
+    };
+    Effect::new(move |_| {
+        if open.get() {
+            clear();
+            doc.set(None);
+            role.set(wire::Role::Editor);
+            spawn_local(load());
+        }
+    });
+    let space = Memo::new(move |_| match target.get() {
+        Shared::Space(id) => home.with(|h| h.as_ref()?.spaces.iter().find(|s| s.id == id).cloned()),
+        _ => None,
+    });
+    let owner = Memo::new(move |_| space.with(|s| s.as_ref().is_some_and(|s| s.role == wire::Role::Owner)) || doc.with(|d| d.as_ref().is_some_and(|d| d.manage)));
+    let members = Memo::new(move |_| space.get().map(|s| s.members).or(doc.get().map(|d| d.members)).unwrap_or_default());
     let act = move |method: &'static str, path: String, body: Option<String>| {
-        let path = format!("/api/spaces/{}/members{path}", id.get_untracked());
+        let base = match target.get_untracked() {
+            Shared::Space(id) => format!("/api/spaces/{id}/members"),
+            Shared::Doc(id) => format!("/api/docs/{id}/members"),
+        };
         spawn_local(async move {
-            if let Err((_, m)) = call(method, &path, body).await {
+            if let Err((_, m)) = call(method, &format!("{base}{path}"), body).await {
                 ui.say(m);
             }
-            let _ = load_home(home).await;
+            load().await;
         });
     };
-    let rest = move || {
-        let inside: Vec<String> = space.get().map(|s| s.members.into_iter().map(|m| m.user.id).collect()).unwrap_or_default();
-        home.with(|h| h.as_ref().map(|h| h.people.iter().filter(|p| !inside.contains(&p.id)).cloned().collect::<Vec<_>>())).unwrap_or_default()
+    let find = move |e: ev::SubmitEvent| {
+        e.prevent_default();
+        let id = who.get_untracked().trim().to_string();
+        if id.is_empty() {
+            return wrong.set("함께할 사람의 아이디를 적어 주세요".into());
+        }
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        spawn_local(async move {
+            let r = call("GET", &format!("/api/users/{}", String::from(js_sys::encode_uri_component(&id))), None).await;
+            busy.try_set(false);
+            // 기다리는 동안 다른 아이디를 적었으면 버린다.
+            if who.try_get_untracked().is_none_or(|w| w.trim() != id) {
+                return;
+            }
+            match r.and_then(|r| serde_json::from_str::<wire::User>(&r).map_err(|e| (0, e.to_string()))) {
+                Ok(u) if members.with_untracked(|m| m.iter().any(|m| m.user.id == u.id)) => wrong.set(format!("{} 님은 이미 함께하고 있어요", u.name)),
+                Ok(u) => found.set(Some(u)),
+                Err((_, m)) => wrong.set(m),
+            }
+        });
     };
     let invite = move |_| {
-        let user = who.get_untracked();
-        if user.is_empty() {
-            return ui.say("초대할 사람을 골라 주세요");
-        }
-        act("POST", String::new(), json(&wire::Invite { user, role: role.get_untracked() }));
-        who.set(String::new());
+        let Some(u) = found.get_untracked() else { return };
+        act("POST", String::new(), json(&wire::Invite { user: u.id, role: role.get_untracked() }));
+        ui.say(format!("{} 님과 함께해요", u.name));
+        clear();
     };
-    let as_role = |v: String| if v == "viewer" { wire::Role::Viewer } else { wire::Role::Editor };
+    let about = move || match (space.get(), doc.get()) {
+        (Some(s), _) => format!("‘{}’ 안의 모든 문서를 함께 봐요. 문서 하나만 보여 주려면 그 문서를 열어 공유하세요.", s.name),
+        (_, Some(d)) if d.manage => format!("‘{}’ 문서만 함께 봐요. ‘{}’ 작업공간의 {}명은 이미 볼 수 있어요.", if d.title.is_empty() { "제목 없음" } else { &d.title }, d.space, d.space_people),
+        (_, Some(d)) => format!("이 문서의 공유는 ‘{}’ 작업공간의 소유자만 바꿀 수 있어요.", d.space),
+        _ => String::new(),
+    };
     view! {
-        <Dialog open title="작업공간 공유" class="share">
-            <p class="muted">{move || space.get().map(|s| format!("‘{}’ 안의 모든 문서를 함께 볼 수 있어요. 같은 문서를 동시에 고칠 수도 있어요.", s.name))}</p>
-            <Show when=owner>
-                <div class="row invite">
-                    <select class="grow" aria-label="초대할 사람" prop:value=move || who.get() on:change=move |e| who.set(event_target_value(&e))>
-                        <option value="">"초대할 사람 고르기"</option>
-                        {move || rest().into_iter().map(|u| view! { <option value=u.id.clone()>{u.name.clone()}</option> }).collect_view()}
-                    </select>
-                    <select aria-label="권한" on:change=move |e| role.set(as_role(event_target_value(&e)))>
-                        <option value="editor">"편집 가능"</option><option value="viewer">"보기만"</option>
-                    </select>
-                    <button class="b primary" on:click=invite>"초대"</button>
-                </div>
+        <Dialog open title="공유" class="share">
+            <p class="muted">{about}</p>
+            <Show when=move || owner.get()>
+                <form class="row invite" on:submit=find>
+                    <input class="grow" aria-label="함께할 사람의 아이디" placeholder="함께할 사람의 아이디" autocomplete="off" autocapitalize="off" spellcheck="false"
+                        prop:value=move || who.get() on:input=move |e| { who.set(event_target_value(&e)); found.set(None); wrong.set(String::new()) } />
+                    <button class="b" type="submit" prop:disabled=move || busy.get()>"찾기"</button>
+                </form>
+                <p class="wrong" role="alert">{move || wrong.get()}</p>
+                {move || found.get().map(|u| view! {
+                    <div class="row found">
+                        <Avatar user=u.clone() />
+                        <span class="grow"><b>{u.name.clone()}</b><small>{u.id.clone()}</small></span>
+                        <RolePick value=role.get_untracked() on_pick=move |r| role.set(r) />
+                        <button class="b primary" on:click=invite>"초대"</button>
+                    </div>
+                })}
             </Show>
             <ul class="members">
-                {move || space.get().map(|s| s.members.into_iter().map(|m| {
+                {move || members.get().into_iter().map(|m| {
                     let (a, b) = (m.user.id.clone(), m.user.id.clone());
-                    let fixed = m.role == wire::Role::Owner || !owner();
+                    let fixed = m.role == wire::Role::Owner || !owner.get();
                     view! {
                         <li><Avatar user=m.user.clone() /><span class="grow">{m.user.name.clone()}</span>
                             {if fixed { view! { <span class="muted">{m.role.label()}</span> }.into_any() } else { view! {
-                                <select aria-label="권한" on:change=move |e| act("POST", String::new(), json(&wire::Invite { user: a.clone(), role: as_role(event_target_value(&e)) }))>
-                                    <option value="editor" selected=m.role == wire::Role::Editor>"편집 가능"</option><option value="viewer" selected=m.role == wire::Role::Viewer>"보기만"</option>
-                                </select>
+                                <RolePick value=m.role on_pick=move |role| act("POST", String::new(), json(&wire::Invite { user: a.clone(), role })) />
                                 <button class="link danger" on:click=move |_| act("DELETE", format!("/{b}"), None)>"내보내기"</button>
                             }.into_any() }}
                         </li>
                     }
-                }).collect_view())}
+                }).collect_view()}
             </ul>
         </Dialog>
     }

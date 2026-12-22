@@ -4,7 +4,7 @@ use crate::canvas::{peer_color, Canvas};
 use crate::detail::{self, Detail};
 use crate::dock::Dock;
 use crate::export::{file_name, ExportDialog};
-use crate::home::{self, ShareDialog};
+use crate::home::{self, ShareDialog, Shared};
 use crate::js;
 use crate::panel::{put_image, shape_icon, Inspector, RecordBar, Side};
 use crate::present::{Captions, Present};
@@ -14,7 +14,6 @@ use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use sanda_core::*;
-use sanda_wire as wire;
 use std::collections::HashMap;
 
 // ───────────────────────── 복사와 붙여넣기 ─────────────────────────
@@ -30,6 +29,7 @@ fn cut_out(ed: Ed) -> Option<Document> {
     d.title = String::new();
     d.tail.clear();
     d.procs.clear();
+    d.runs.clear();
     d.nodes.retain(|n| ids.contains(&n.id));
     d.edges.retain(|e| ids.contains(&e.from) && ids.contains(&e.to));
     d.groups.retain(|g| g.members.iter().all(|m| ids.contains(m)));
@@ -140,15 +140,15 @@ fn keyboard(ed: Ed, help: RwSignal<bool>) {
             e.prevent_default();
             return if e.shift_key() { ed.redo() } else { ed.undo() };
         }
+        if ctrl && code == "KeyY" && ed.editing.get_untracked().is_none() {
+            e.prevent_default();
+            return ed.redo();
+        }
         if js::typing() {
             return;
         }
         let picked = ed.sel.get_untracked();
         match code.as_str() {
-            "KeyY" if ctrl => {
-                e.prevent_default();
-                ed.redo()
-            }
             "KeyA" if ctrl => {
                 e.prevent_default();
                 ed.sel.set(Sel::Nodes(ed.doc.with_untracked(|d| d.nodes.iter().map(|n| n.id.clone()).collect())))
@@ -332,18 +332,11 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
     let embedded = home == Home::Embedded;
     let on_server = matches!(home, Home::Server(..));
     let sharing = RwSignal::new(false);
-    let people = RwSignal::new(None::<wire::Home>);
-    let space = RwSignal::new(String::new());
+    let target = RwSignal::new(Shared::Doc(String::new()));
     let share = move |_| {
         let Home::Server(doc) = ed.home.get_value() else { return };
-        spawn_local(async move {
-            if let Err((_, m)) = home::load_home(people).await {
-                return ed.ui.say(m);
-            }
-            let id = people.with_untracked(|h| h.as_ref()?.spaces.iter().find(|s| s.docs.iter().any(|d| d.id == doc)).map(|s| s.id.clone()));
-            space.set(id.unwrap_or_default());
-            sharing.set(true);
-        });
+        target.set(Shared::Doc(doc));
+        sharing.set(true);
     };
     let title = Memo::new(move |_| ed.doc.with(|d| d.title.clone()));
     let empty = Memo::new(move |_| ed.doc.with(|d| d.nodes.is_empty()));
@@ -381,7 +374,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
             <header class="top">
                 {(!embedded).then(|| view! { <IconButton name="back" tip="문서 목록" on_click=move |_| back.run(()) /> })}
                 <Field class="title" placeholder="제목 없음" label="문서 제목" value=title on_input=move |v: String| ed.edit("title", |d| d.title = v) />
-                <span class="status" role="status">{move || if ed.can_edit.get() { ed.status.get() } else { "보기만 할 수 있어요".into() }}</span>
+                <span class="status" role="status">{move || if ed.can_edit.get() { ed.status.get() } else if ed.can_check.get() { "할 일을 체크할 수 있어요".into() } else { "보기만 할 수 있어요".into() }}</span>
                 <span class="grow"></span>
                 <span class="people">
                     {move || ed.peers.get().into_iter().map(|p| {
@@ -435,7 +428,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
                 </div>
             </div>
             <Dock ed />
-            {on_server.then(|| view! { <ShareDialog home=people id=space open=sharing /> })}
+            {on_server.then(|| view! { <ShareDialog home=RwSignal::new(None) target open=sharing /> })}
         </div>
     }
 }
@@ -468,6 +461,7 @@ fn Help(open: RwSignal<bool>) -> impl IntoView {
                 <li><b>"기록하기"</b>"절차에서 ‘노드를 눌러 기록’을 켜고, 일이 흘러가는 차례대로 노드를 누르며 설명을 적어요."</li>
                 <li><b>"보여 주기"</b>"발표 화면에서 한 단계씩 넘기거나, 웹페이지와 GIF로 내보내요."</li>
             </ol>
+            <p class="muted">"입사 체크처럼 확인할 일이 있는 절차라면 왼쪽 ‘할 일’에서 단계마다 할 일, 담당, 기한을 적고, 사람마다 ‘새 진행’을 만들어 체크하세요."</p>
             <p class="muted">"절차는 여러 개를 만들 수 있어요. 함께 시작하거나, 한 절차가 끝나면 이어서 시작하게 할 수 있어요."</p>
             <dl>{KEYS.map(|(k, v)| view! { <div><dt>{k}</dt><dd>{v}</dd></div> }).collect_view()}</dl>
         </Dialog>

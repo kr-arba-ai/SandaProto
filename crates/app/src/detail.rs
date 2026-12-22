@@ -31,12 +31,23 @@ fn inline(line: &str) -> Vec<AnyView> {
     out
 }
 
-/// 빈 줄은 문단, `# ` 는 소제목, `- ` 는 목록.
-fn prose(text: &str) -> Vec<AnyView> {
+/// `[ ] ` 나 `[x] ` 로 시작하는 목록이면 (체크됨, 나머지 글).
+fn tick(item: &str) -> Option<(bool, &str)> {
+    item.strip_prefix("[ ] ").map(|t| (false, t)).or(item.strip_prefix("[x] ").or(item.strip_prefix("[X] ")).map(|t| (true, t)))
+}
+
+/// `at` 번째 줄의 체크를 뒤집는다.
+fn flip(text: &str, at: usize) -> String {
+    let turn = |l: &str| if l.contains("[ ] ") { l.replacen("[ ] ", "[x] ", 1) } else { l.replacen("[x] ", "[ ] ", 1).replacen("[X] ", "[ ] ", 1) };
+    text.split('\n').enumerate().map(|(i, l)| if i == at { turn(l) } else { l.to_string() }).collect::<Vec<_>>().join("\n")
+}
+
+/// 빈 줄은 문단, `# ` 는 소제목, `- ` 는 목록, `- [ ] ` 는 체크 목록. 체크를 누르면 몇 번째 줄인지 알린다.
+fn prose(text: &str, can_tick: bool, on_tick: Callback<usize>) -> Vec<AnyView> {
     let mut out: Vec<AnyView> = vec![];
     let mut list: Vec<AnyView> = vec![];
     let mut para: Vec<AnyView> = vec![];
-    for line in text.lines().chain([""]) {
+    for (at, line) in text.lines().chain([""]).enumerate() {
         let line = line.trim();
         let item = line.strip_prefix("- ").or(line.strip_prefix("• "));
         if item.is_none() && !list.is_empty() {
@@ -47,6 +58,10 @@ fn prose(text: &str) -> Vec<AnyView> {
             out.push(view! { <p>{std::mem::take(&mut para)}</p> }.into_any());
         }
         match (item, head) {
+            (Some(t), _) if tick(t).is_some() => {
+                let (done, t) = tick(t).unwrap_or_default();
+                list.push(view! { <li class="tick" class:done=done><label><input type="checkbox" prop:checked=done prop:disabled=!can_tick on:change=move |_| on_tick.run(at) /><span>{inline(t)}</span></label></li> }.into_any())
+            }
             (Some(t), _) => list.push(view! { <li>{inline(t)}</li> }.into_any()),
             (_, Some(t)) => out.push(view! { <h4>{inline(t)}</h4> }.into_any()),
             _ if !line.is_empty() => {
@@ -74,7 +89,7 @@ pub fn Detail(ed: Ed) -> impl IntoView {
     // 비어 있으면 바로 적을 수 있게 연다.
     Effect::new(move |_| {
         if id.get().is_some() {
-            writing.set(can_write() && node.with_untracked(|n| n.as_ref().is_some_and(|n| n.detail.is_empty())));
+            writing.set(can_write() && node.with_untracked(|n| n.as_ref().is_some_and(|n| n.detail.is_empty() && n.todos.is_empty())));
         }
     });
     let esc = window_event_listener(ev::keydown, move |e| {
@@ -147,16 +162,20 @@ pub fn Detail(ed: Ed) -> impl IntoView {
                 <div class="sheet">
                     {picture}
                     <Show when=move || writing.get() && can_write() fallback=move || view! {
-                        <div class="prose">{move || node.get().map(|n| prose(&n.detail))}</div>
+                        <div class="prose">{move || node.get().map(|n| prose(&n.detail, ed.can_edit.get(), Callback::new(move |at| {
+                            let Some(id) = id.get_untracked() else { return };
+                            ed.edit("", |d| if let Some(n) = d.node_mut(&id) { n.detail = flip(&n.detail, at) })
+                        })))}</div>
                     }>
                         <div class="write" node_ref=area>
                             <Field multiline=true label="세부 내용" placeholder="왜 필요한지, 무엇을 조심해야 하는지, 자세한 방법을 적어 주세요" value=Signal::derive(move || node.get().map(|n| n.detail).unwrap_or_default())
                                 on_input=move |v: String| if let Some(id) = id.get_untracked() {
                                     ed.edit(&format!("detail{id}"), |d| if let Some(n) = d.node_mut(&id) { n.detail = v })
                                 } />
-                            <small>"# 소제목, - 목록, **굵게**, 웹 주소를 쓸 수 있어요"</small>
+                            <small>"# 소제목, - 목록, - [ ] 체크, **굵게**, 웹 주소를 쓸 수 있어요"</small>
                         </div>
                     </Show>
+                    {move || id.get().map(|id| view! { <crate::work::NodeWork ed node=id /> })}
                     {move || node.get().and_then(|n| n.link).filter(|l| safe_link(l)).map(|l| view! { <a class="b" href=l target="_blank" rel="noopener noreferrer">"링크 열기 ↗"</a> })}
                     {passing}
                 </div>

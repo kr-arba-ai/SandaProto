@@ -11,18 +11,27 @@ use sanda_core::*;
 
 #[component]
 pub fn Side(ed: Ed) -> impl IntoView {
-    let script = RwSignal::new(js::load("sanda.tab").as_deref() == Some("script"));
-    let pick = move |s: bool| {
-        script.set(s);
-        js::save("sanda.tab", if s { "script" } else { "procs" });
-    };
+    const TABS: [(&str, &str); 3] = [("procs", "절차"), ("work", "할 일"), ("script", "스크립트")];
+    let kept = js::load("sanda.tab").unwrap_or_default();
+    let tab = RwSignal::new(TABS.iter().map(|t| t.0).find(|t| *t == kept).unwrap_or("procs"));
+    // 체크만 할 수 있는 사람에게는 체크할 곳부터 보여 준다.
+    Effect::new(move |_| {
+        if ed.can_check.get() && !ed.can_edit.get() {
+            tab.set("work");
+        }
+    });
     view! {
         <aside class="side">
             <div class="tabs" role="tablist">
-                <button role="tab" aria-selected=move || (!script.get()).to_string() on:click=move |_| pick(false)>"절차"</button>
-                <button role="tab" aria-selected=move || script.get().to_string() on:click=move |_| pick(true)>"스크립트"</button>
+                {TABS.map(|(id, name)| view! {
+                    <button role="tab" aria-selected=move || (tab.get() == id).to_string() on:click=move |_| { tab.set(id); js::save("sanda.tab", id); }>{name}</button>
+                }).collect_view()}
             </div>
-            {move || if script.get() { view! { <Script ed /> }.into_any() } else { view! { <Procs ed /> }.into_any() }}
+            {move || match tab.get() {
+                "script" => view! { <Script ed /> }.into_any(),
+                "work" => view! { <crate::work::Work ed /> }.into_any(),
+                _ => view! { <Procs ed /> }.into_any(),
+            }}
         </aside>
     }
 }
@@ -654,7 +663,7 @@ fn NodeProps(ed: Ed) -> impl IntoView {
                 let first = node.get().and_then(|n| n.detail.lines().map(|l| l.trim_start_matches(['#', '-', ' ']).replace("**", "")).find(|l| !l.is_empty()));
                 match first {
                     Some(l) => view! { <b>"자세히 보기"</b><span>{l}</span> }.into_any(),
-                    None => view! { <b>"세부 내용 쓰기"</b><span>"누르면 넓은 칸이 펴져요"</span> }.into_any(),
+                    None => view! { <b>"세부 내용 쓰기"</b><span>"설명과 할 일을 적어요"</span> }.into_any(),
                 }
             }}
         </button>

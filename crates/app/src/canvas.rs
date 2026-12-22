@@ -87,7 +87,9 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
             if scene.nodes.len() != doc.nodes.len() || scene.edges.len() != doc.edges.len() || scene.groups.len() != doc.groups.len() {
                 return String::new();
             }
-            f(&Art { doc, scene: &scene, look: &look, scope: focus.get(), badges: true })
+            let run = ed.run.with(|r| r.as_ref().and_then(|id| doc.run(id)));
+            let badges = Some(svg::Badges { run, today: crate::work::today() });
+            f(&Art { doc, scene: &scene, look: &look, scope: focus.get(), badges })
         })
     };
     let under = Memo::new(move |_| art(&|a| a.under()));
@@ -566,7 +568,7 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
 
 /// 눌러서 더 볼 것이 있는 노드인가.
 pub fn has_more(n: &Node) -> bool {
-    !n.detail.is_empty() || n.link.is_some()
+    !n.detail.is_empty() || n.link.is_some() || !n.todos.is_empty()
 }
 
 fn badge_at(d: &Document, s: &Scene, p: Pt) -> Option<String> {

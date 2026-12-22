@@ -12,6 +12,7 @@ mod panel;
 mod present;
 mod state;
 mod ui;
+mod work;
 mod world;
 
 use leptos::ev;

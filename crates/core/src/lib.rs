@@ -13,8 +13,10 @@ pub mod scene;
 pub mod script;
 pub mod svg;
 pub mod sync;
+pub mod work;
 
 pub use model::*;
 pub use plan::{Frame, Key, Plan, Prim, Scope};
 pub use quick::quick;
+pub use work::{Check, Run, Todo};
 pub use scene::{Route, Scene};

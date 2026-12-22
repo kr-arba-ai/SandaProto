@@ -135,7 +135,7 @@ fn receive(ed: Ed, m: ToClient) {
         None => return,
     };
     match m {
-        ToClient::Welcome { role, rev, body, .. } => {
+        ToClient::Welcome { me, role, rev, body, .. } => {
             let doc = read(body);
             let next = ed.live.try_update_value(|l| {
                 l.as_mut().map(|l| {
@@ -146,6 +146,8 @@ fn receive(ed: Ed, m: ToClient) {
                 })
             });
             ed.can_edit.set(role.can_edit());
+            ed.can_check.set(role.can_check());
+            ed.me.set(me.name);
             if let Some(Some(d)) = next {
                 ed.receive(d);
             }

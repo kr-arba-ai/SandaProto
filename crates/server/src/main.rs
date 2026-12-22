@@ -128,7 +128,10 @@ fn run() -> Result<(), String> {
         }
         ["html", file, ref rest @ ..] => {
             let text = read(file)?;
-            let title = script::parse(&text).0.title;
+            let mut doc = script::parse(&text).0;
+            // 화면에서 내보낼 때처럼 진행 기록은 빼고 담는다.
+            let text = if doc.runs.is_empty() { text } else { doc.runs.clear(); script::write(&doc) };
+            let title = doc.title;
             let html = page::embed(APP, if title.is_empty() { "산다" } else { &title }, &text);
             write(file, rest, "html", &html.ok_or("화면 파일이 올바르지 않습니다. `cargo bundle` 을 먼저 실행해 주세요")?)
         }

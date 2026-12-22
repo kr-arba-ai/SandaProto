@@ -11,6 +11,7 @@
 //! 읽지 못한 줄은 버리지 않고 주석으로 남긴다.
 
 use crate::model::*;
+use crate::work::{date_parse, date_text, due_parse, due_text, todo_renames, Check, Run, Todo};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +33,9 @@ enum Kw {
     Wait,
     Pos,
     Asset,
+    Todo,
+    Run,
+    Check,
 }
 
 fn keyword(w: &str) -> Option<Kw> {
@@ -46,12 +50,16 @@ fn keyword(w: &str) -> Option<Kw> {
         "대기" | "wait" => Kw::Wait,
         "위치" | "pos" => Kw::Pos,
         "자료" | "asset" => Kw::Asset,
+        "할일" | "todo" => Kw::Todo,
+        "진행" | "run" => Kw::Run,
+        "완료" | "done" => Kw::Check,
         _ => return None,
     })
 }
 
 pub fn is_keyword(w: &str) -> bool {
-    keyword(w).is_some()
+    // 뒤의 셋은 노드 이름으로 흔히 쓰인다. 이름이 줄 맨 앞에 올 때는 늘 화살표가 뒤따르므로 헷갈리지 않는다.
+    keyword(w).is_some_and(|k| !matches!(k, Kw::Todo | Kw::Run | Kw::Check))
 }
 
 const ICON: [&str; 2] = ["아이콘", "icon"];
@@ -59,6 +67,7 @@ const MARK: [&str; 2] = ["표시", "mark"];
 const IMAGE: [&str; 2] = ["이미지", "image"];
 const LINK: [&str; 2] = ["링크", "link"];
 const DETAIL: [&str; 2] = ["자세히", "detail"];
+const WHO: [&str; 2] = ["담당", "who"];
 const DASHED: [&str; 2] = ["점선", "dashed"];
 const BOTH: [&str; 2] = ["양방향", "both"];
 const START: [&str; 2] = ["시작", "start"];
@@ -276,6 +285,8 @@ struct Parser {
     after: Vec<(usize, String, usize)>,
     places: Vec<(String, Vec<f32>)>,
     line: usize,
+    /// 바로 앞에 나온 노드. 할 일이 여기에 붙는다.
+    owner: Option<String>,
 }
 
 /// 앞머리의 목록 기호(`- `, `1. `)를 떼어 낸다. AI가 만든 글을 붙여 넣을 때 자주 섞인다.
@@ -306,6 +317,7 @@ impl Parser {
             after: vec![],
             places: vec![],
             line: 0,
+            owner: None,
         }
     }
 
@@ -378,7 +390,9 @@ impl Parser {
             Some(Kw::Node) => {
                 // 내용은 첫 번째 훑기에서 읽었다. 여기서는 바로 위 주석만 붙인다.
                 let comments = std::mem::take(&mut self.pending);
+                self.owner = None;
                 if let Some(Tok::Word(id) | Tok::Str(id)) = cur.next() {
+                    self.owner = self.lookup(&id);
                     match self.lookup(&id).and_then(|id| self.doc.node_mut(&id)) {
                         Some(n) => n.comment.extend(comments),
                         None => self.pending = comments,
@@ -387,7 +401,31 @@ impl Parser {
             }
             Some(Kw::Edge) => self.edges(cur)?,
             Some(Kw::Group) => self.group(cur)?,
-            Some(Kw::Proc) => self.procedure(cur)?,
+            Some(Kw::Proc) => {
+                self.owner = None;
+                self.procedure(cur)?
+            }
+            Some(Kw::Todo) => self.todo(cur)?,
+            Some(Kw::Run) => {
+                let (id, name) = (cur.value("진행")?, cur.value("진행")?);
+                let start = cur.value("진행").ok().and_then(|s| date_parse(&s)).ok_or("진행은 `진행 번호 \"이름\" 2026-01-31` 로 적어 주세요")?;
+                if self.doc.run(&id).is_some() {
+                    return Err("같은 진행이 두 번 나와요".into());
+                }
+                self.doc.runs.push(Run { id, name, start, checks: vec![] });
+            }
+            Some(Kw::Check) => {
+                let (run, node, todo) = (cur.value("완료")?, cur.value("완료")?, cur.value("완료")?);
+                let by = match cur.next() {
+                    Some(Tok::Str(s) | Tok::Word(s)) => s,
+                    _ => String::new(),
+                };
+                let on = cur.value("완료").ok().and_then(|s| date_parse(&s)).ok_or("완료한 날짜가 필요해요")?;
+                let run = self.doc.run_mut(&run).ok_or("완료가 가리키는 진행이 없어요")?;
+                if run.check(&node, &todo).is_none() {
+                    run.checks.push(Check { node, todo, by, on });
+                }
+            }
             Some(Kw::At) => {
                 let at = self.refs(cur)?;
                 self.step(Act::At(at), cur)?;
@@ -498,6 +536,26 @@ impl Parser {
         }
         n.label = label;
         self.doc.nodes.push(n);
+        Ok(())
+    }
+
+    fn todo(&mut self, cur: &mut Cursor) -> Result<(), String> {
+        let mut t = Todo::default();
+        let mut words: Vec<String> = vec![];
+        while let Some(tok) = cur.next() {
+            match tok {
+                Tok::Word(w) if WHO.contains(&w.as_str()) => t.who = cur.value(&w)?,
+                Tok::Word(w) => match due_parse(&w) {
+                    Some(d) => t.due = Some(d),
+                    None => words.push(w),
+                },
+                Tok::Str(s) => words.push(s),
+                _ => {}
+            }
+        }
+        t.text = words.join(" ").replace('\n', " ");
+        let owner = self.owner.clone().and_then(|id| self.doc.node_mut(&id));
+        owner.ok_or("할 일은 `노드` 줄 바로 아래에 적어 주세요")?.todos.push(t);
         Ok(())
     }
 
@@ -780,11 +838,20 @@ pub fn carry_over(new: &mut Document, old: &Document) {
     let gone: Vec<&Node> = old.nodes.iter().filter(|o| new.node(&o.id).is_none()).collect();
     let added: Vec<String> =
         new.nodes.iter().filter(|n| old.node(&n.id).is_none()).map(|n| n.id.clone()).collect();
+    if new.runs.is_empty() && !old.runs.is_empty() {
+        new.runs = old.runs.clone();
+        for (node, was, now) in todo_renames(old, new) {
+            new.move_checks(&node, &was, &now);
+        }
+    }
     // 하나가 사라지고 하나가 생겼으면 이름을 바꾸는 중으로 본다.
     let renamed = match (&gone[..], &added[..]) {
         ([o], [n]) => Some((n.clone(), *o)),
         _ => None,
     };
+    if let Some((id, o)) = &renamed {
+        new.runs.iter_mut().flat_map(|r| &mut r.checks).filter(|c| c.node == o.id).for_each(|c| c.node = id.clone());
+    }
     for n in &mut new.nodes {
         let from = old.node(&n.id).or_else(|| renamed.as_ref().filter(|r| r.0 == n.id).map(|r| r.1));
         if let (Some(o), None) = (from, n.pos) {
@@ -878,6 +945,14 @@ pub fn write_body(doc: &Document) -> String {
             p.push(format!("자세히 {}", quote(&n.detail)));
         }
         w.line("", p);
+        for t in &n.todos {
+            let mut p = vec![format!("할일 {}", quote(&t.text))];
+            if !t.who.trim().is_empty() {
+                p.push(format!("담당 {}", quote(&t.who)));
+            }
+            p.extend(t.due.map(due_text));
+            w.line("  ", p);
+        }
     }
     w.gap();
     for (i, e) in doc.edges.iter().enumerate() {
@@ -938,7 +1013,7 @@ pub fn write_body(doc: &Document) -> String {
     w.out
 }
 
-/// 저장 파일 전체: 스크립트 + 좌표 + 이미지.
+/// 저장 파일 전체: 스크립트 + 좌표 + 진행 기록 + 이미지.
 pub fn write(doc: &Document) -> String {
     let mut w = Writer { out: write_body(doc) };
     w.gap();
@@ -947,6 +1022,13 @@ pub fn write(doc: &Document) -> String {
             let mut p = vec!["위치".into(), n.id.clone(), format!("{},{}", num(c.x), num(c.y))];
             p.extend(n.size.map(|s| format!("{},{}", num(s.x), num(s.y))));
             w.line("", p);
+        }
+    }
+    w.gap();
+    for r in &doc.runs {
+        w.line("", vec![format!("진행 {} {} {}", r.id, quote(&r.name), date_text(r.start))]);
+        for c in &r.checks {
+            w.line("  ", vec![format!("완료 {} {} {} {} {}", r.id, quote(&c.node), quote(&c.todo), quote(&c.by), date_text(c.on))]);
         }
     }
     w.gap();
@@ -966,7 +1048,7 @@ pub fn highlight(line: &str) -> Vec<(Range<usize>, char)> {
     let lx = lex(line);
     let lead = statement(&lx.toks).is_some();
     let mods: Vec<&str> =
-        [ICON, MARK, IMAGE, LINK, DETAIL, DASHED, BOTH, START, AFTER].into_iter().flatten().collect();
+        [ICON, MARK, IMAGE, LINK, DETAIL, WHO, DASHED, BOTH, START, AFTER].into_iter().flatten().collect();
     let mut out: Vec<(Range<usize>, char)> = lx
         .toks
         .iter()

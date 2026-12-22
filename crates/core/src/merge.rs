@@ -4,6 +4,7 @@
 //! 줄 단위 병합(diff3)처럼 다룬다. 같은 속성을 둘 다 바꿨을 때만 `ours` 가 이긴다.
 
 use crate::model::*;
+use crate::work::{todo_renames, Check, Run, Todo};
 
 fn pick<T: Clone + PartialEq>(base: &T, ours: &T, theirs: &T) -> T {
     if ours != base { ours.clone() } else { theirs.clone() }
@@ -136,6 +137,16 @@ fn merge_steps(base: &[Step], ours: &[Step], theirs: &[Step]) -> Vec<Step> {
     out
 }
 
+/// 할 일은 글로 짝짓고, 같은 글이 여럿이면 차례로 짝짓는다.
+fn merge_todos(base: &[Todo], ours: &[Todo], theirs: &[Todo]) -> Vec<Todo> {
+    let key = |v: &[Todo], i: usize| (v[i].text.clone(), v[..i].iter().filter(|t| t.text == v[i].text).count());
+    merge_keyed(base, ours, theirs, key, |b, o, t| {
+        let none = Todo::default();
+        let b = b.unwrap_or(&none);
+        Todo { text: o.text.clone(), who: pick(&b.who, &o.who, &t.who), due: pick(&b.due, &o.due, &t.due) }
+    })
+}
+
 /// `from` 에서 `to` 로 오면서 이름만 바뀐 노드를 찾는다.
 fn renames(from: &Document, to: &Document) -> Vec<(String, String)> {
     let gone: Vec<&Node> = from.nodes.iter().filter(|n| to.node(&n.id).is_none()).collect();
@@ -249,6 +260,20 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Document {
         }
     }
 
+    // 할 일의 글을 바꾼 것도 마찬가지다. 그래야 상대가 그 사이 끝낸 표시가 살아남는다.
+    let apply = |d: &mut Document, (node, old, new): &(String, String, String)| {
+        let Some(i) = d.node(node).and_then(|n| n.todos.iter().position(|t| t.text == *old)) else { return };
+        d.rename_todo(node, i, new);
+    };
+    for r in todo_renames(&base, &ours) {
+        apply(&mut theirs, &r);
+        apply(&mut base, &r);
+    }
+    for r in todo_renames(&base, &theirs) {
+        apply(&mut ours, &r);
+        apply(&mut base, &r);
+    }
+
     // 절차 번호를 `ours` 기준으로 맞춘다. 화면에서 고른 절차가 그대로 유지된다.
     let mut fresh = [&base, &ours, &theirs].iter().flat_map(|d| &d.procs).map(|p| p.id).max().unwrap_or(0);
     relabel(&mut base, &names(&ours), &mut fresh);
@@ -304,6 +329,7 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Document {
                 image: pick(&b.image, &o.image, &t.image),
                 link: pick(&b.link, &o.link, &t.link),
                 detail: pick(&b.detail, &o.detail, &t.detail),
+                todos: merge_todos(&b.todos, &o.todos, &t.todos),
                 pos: pick(&b.pos, &o.pos, &t.pos),
                 size: pick(&b.size, &o.size, &t.size),
                 comment: pick(&b.comment, &o.comment, &t.comment),
@@ -358,6 +384,17 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Document {
                 start: pick(&b.start, &o.start, &t.start),
                 steps: merge_steps(&b.steps, &o.steps, &t.steps),
                 comment: pick(&b.comment, &o.comment, &t.comment),
+            }
+        }),
+        runs: merge_keyed(&base.runs, &ours.runs, &theirs.runs, |v, i| v[i].id.clone(), |b, o, t| {
+            let none = Run::default();
+            let b = b.unwrap_or(&none);
+            let key = |v: &[Check], i: usize| (v[i].node.clone(), v[i].todo.clone());
+            Run {
+                id: o.id.clone(),
+                name: pick(&b.name, &o.name, &t.name),
+                start: pick(&b.start, &o.start, &t.start),
+                checks: merge_keyed(&b.checks, &o.checks, &t.checks, key, |_, o, _| o.clone()),
             }
         }),
         assets: theirs.assets.iter().chain(&ours.assets).map(|(k, v)| (k.clone(), v.clone())).collect(),

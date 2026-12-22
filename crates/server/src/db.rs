@@ -54,6 +54,7 @@ fn role_from(s: &str) -> Role {
     match s {
         "owner" => Role::Owner,
         "editor" => Role::Editor,
+        "checker" => Role::Checker,
         _ => Role::Viewer,
     }
 }
@@ -62,6 +63,7 @@ fn role_str(r: Role) -> &'static str {
     match r {
         Role::Owner => "owner",
         Role::Editor => "editor",
+        Role::Checker => "checker",
         Role::Viewer => "viewer",
     }
 }
@@ -99,7 +101,13 @@ impl Db {
                  updated INTEGER NOT NULL,
                  updated_by TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS docs_by_space ON docs(space);",
+             CREATE INDEX IF NOT EXISTS docs_by_space ON docs(space);
+             CREATE TABLE IF NOT EXISTS doc_members (
+                 doc TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE,
+                 user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                 role TEXT NOT NULL,
+                 PRIMARY KEY (doc, user)
+             );",
         )?;
         let mut db = Db { c };
         db.seed()?;
@@ -175,13 +183,19 @@ impl Db {
     }
 
     pub fn role_in_doc(&self, doc: &str, user: &str) -> Result<Option<Role>> {
-        match self.space_of(doc)? {
-            Some(s) => self.role_in_space(&s, user),
-            None => Ok(None),
-        }
+        let Some(space) = self.space_of(doc)? else { return Ok(None) };
+        let direct = self
+            .c
+            .query_row("SELECT role FROM doc_members WHERE doc = ?1 AND user = ?2", [doc, user], |r| r.get::<_, String>(0))
+            .optional()?
+            .map(|r| role_from(&r));
+        Ok(match (self.role_in_space(&space, user)?, direct) {
+            (Some(a), Some(b)) => Some(a.stronger(b)),
+            (a, b) => a.or(b),
+        })
     }
 
-    fn space_of(&self, doc: &str) -> Result<Option<String>> {
+    pub fn space_of(&self, doc: &str) -> Result<Option<String>> {
         self.c.query_row("SELECT space FROM docs WHERE id = ?1", [doc], |r| r.get(0)).optional()
     }
 
@@ -224,9 +238,56 @@ impl Db {
                 })?
                 .collect::<Result<_>>()?;
         }
-        let mut q = self.c.prepare("SELECT id, name FROM users ORDER BY rowid")?;
-        let people = q.query_map([], |r| Ok(User { id: r.get(0)?, name: r.get(1)? }))?.collect::<Result<_>>()?;
-        Ok(Home { me: me.clone(), spaces, people })
+        let mut q = self.c.prepare(
+            "SELECT d.id, d.title, d.updated, u.name FROM doc_members s JOIN docs d ON d.id = s.doc JOIN users u ON u.id = d.updated_by
+             WHERE s.user = ?1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.space = d.space AND m.user = ?1)
+             ORDER BY d.updated DESC, d.rowid",
+        )?;
+        let shared = q
+            .query_map([&me.id], |r| Ok(DocInfo { id: r.get(0)?, title: r.get(1)?, updated: r.get(2)?, updated_by: r.get(3)? }))?
+            .collect::<Result<_>>()?;
+        Ok(Home { me: me.clone(), spaces, shared })
+    }
+
+    /// 아이디가 정확히 같은 사람 하나. 비슷한 사람을 늘어놓지 않는다.
+    pub fn find_user(&self, id: &str) -> Result<Option<User>> {
+        self.c.query_row("SELECT id, name FROM users WHERE id = ?1", [id], |r| Ok(User { id: r.get(0)?, name: r.get(1)? })).optional()
+    }
+
+    pub fn doc_share(&self, doc: &str, manage: bool) -> Result<DocShare> {
+        let (title, space, space_people) = self.c.query_row(
+            "SELECT d.title, s.name, (SELECT COUNT(*) FROM members m WHERE m.space = s.id)
+             FROM docs d JOIN spaces s ON s.id = d.space WHERE d.id = ?1",
+            [doc],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as usize)),
+        )?;
+        let mut members = vec![];
+        if manage {
+            let mut q = self.c.prepare(
+                "SELECT u.id, u.name, m.role FROM doc_members m JOIN users u ON u.id = m.user WHERE m.doc = ?1 ORDER BY m.rowid",
+            )?;
+            members = q
+                .query_map([doc], |r| {
+                    let user = User { id: r.get(0)?, name: r.get(1)? };
+                    Ok(Member { user, role: role_from(&r.get::<_, String>(2)?) })
+                })?
+                .collect::<Result<_>>()?;
+        }
+        Ok(DocShare { title, space, space_people, manage, members })
+    }
+
+    /// 없는 사람이면 `false`.
+    pub fn set_doc_member(&self, doc: &str, user: &str, role: Role) -> Result<bool> {
+        let n = self.c.execute(
+            "INSERT INTO doc_members SELECT ?1, id, ?3 FROM users WHERE id = ?2
+             ON CONFLICT (doc, user) DO UPDATE SET role = excluded.role",
+            [doc, user, role_str(role)],
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn remove_doc_member(&self, doc: &str, user: &str) -> Result<()> {
+        self.c.execute("DELETE FROM doc_members WHERE doc = ?1 AND user = ?2", [doc, user]).map(|_| ())
     }
 
     pub fn create_space(&self, owner: &str, name: &str) -> Result<String> {

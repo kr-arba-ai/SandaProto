@@ -8,17 +8,33 @@ use std::collections::BTreeMap;
 pub enum Role {
     Owner,
     Editor,
+    /// 할 일을 끝냈다고 표시만 할 수 있다. 신입이나 현장 담당자에게 알맞다.
+    Checker,
     Viewer,
 }
 
 impl Role {
     pub fn can_edit(self) -> bool {
+        matches!(self, Role::Owner | Role::Editor)
+    }
+    pub fn can_check(self) -> bool {
         self != Role::Viewer
+    }
+    /// 두 길로 권한을 받았으면 큰 쪽.
+    pub fn stronger(self, o: Role) -> Role {
+        let rank = |r| match r {
+            Role::Owner => 3,
+            Role::Editor => 2,
+            Role::Checker => 1,
+            Role::Viewer => 0,
+        };
+        if rank(o) > rank(self) { o } else { self }
     }
     pub fn label(self) -> &'static str {
         match self {
             Role::Owner => "소유자",
             Role::Editor => "편집 가능",
+            Role::Checker => "체크만",
             Role::Viewer => "보기만",
         }
     }
@@ -66,8 +82,20 @@ pub struct Space {
 pub struct Home {
     pub me: User,
     pub spaces: Vec<Space>,
-    /// 초대할 수 있는 사람들
-    pub people: Vec<User>,
+    /// 작업공간 밖에서 문서 하나만 공유받은 것들
+    pub shared: Vec<DocInfo>,
+}
+
+/// 문서 하나의 공유 상태.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DocShare {
+    pub title: String,
+    pub space: String,
+    /// 작업공간을 통해 이미 볼 수 있는 사람 수
+    pub space_people: usize,
+    /// 내가 공유를 바꿀 수 있는가. 아니면 `members` 는 비어 있다.
+    pub manage: bool,
+    pub members: Vec<Member>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -120,7 +148,7 @@ pub enum ToServer {
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum ToClient {
     /// 접속 직후, 또는 서버가 기준 판을 잊었을 때
-    Welcome { conn: u32, role: Role, rev: u64, body: Body },
+    Welcome { conn: u32, me: User, role: Role, rev: u64, body: Body },
     Doc { rev: u64, ack: bool, body: Body },
     Peers { peers: Vec<Peer> },
     /// 권한이 바뀌었거나 문서가 지워졌다. 다시 접속해 확인한다.

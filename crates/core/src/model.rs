@@ -1,5 +1,6 @@
 //! 문서 모델: 노드, 연결선, 그룹, 그리고 절차.
 
+use crate::work::{Run, Todo};
 use std::collections::BTreeMap;
 use std::ops::{Add, Mul, Sub};
 
@@ -170,6 +171,8 @@ pub struct Node {
     pub link: Option<String>,
     /// "자세히 보기"에서 보여 줄 긴 글.
     pub detail: String,
+    /// 이 단계에서 할 일들
+    pub todos: Vec<Todo>,
     /// 중심 좌표. 없으면 자동 배치.
     pub pos: Option<Pt>,
     /// 없으면 글자 양에 맞춘다.
@@ -320,6 +323,8 @@ pub struct Document {
     pub edges: Vec<Edge>,
     pub groups: Vec<Group>,
     pub procs: Vec<Procedure>,
+    /// 할 일 양식을 사람이나 건마다 돌린 기록
+    pub runs: Vec<Run>,
     /// 이미지 이름 → data URI
     pub assets: BTreeMap<String, String>,
     /// 마지막 항목 뒤에 남은 주석.
@@ -374,6 +379,7 @@ impl Document {
             && self.groups == o.groups
             && self.procs.len() == o.procs.len()
             && self.procs.iter().zip(&o.procs).all(proc_eq)
+            && self.runs == o.runs
             && self.assets == o.assets
             && self.tail == o.tail
     }
@@ -450,6 +456,7 @@ impl Document {
         }
         self.groups.iter_mut().flat_map(|g| &mut g.members).for_each(swap);
         self.procs.iter_mut().flat_map(|p| &mut p.steps).flat_map(|s| s.node_ids_mut()).for_each(swap);
+        self.runs.iter_mut().flat_map(|r| &mut r.checks).for_each(|c| swap(&mut c.node));
     }
 
     pub fn remove_node(&mut self, id: &str) {
@@ -579,6 +586,7 @@ impl Document {
             && n.image.is_none()
             && n.link.is_none()
             && n.detail.is_empty()
+            && n.todos.is_empty()
             && n.comment.is_empty()
             && (self.edges.iter().any(|e| e.from == n.id || e.to == n.id)
                 || self.groups.iter().any(|g| g.members.contains(&n.id))

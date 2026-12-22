@@ -1,5 +1,6 @@
 //! 장면을 SVG로 그린다. 편집기와 모든 내보내기가 이 그림을 함께 쓴다.
 
+use crate::work::{tally, Item, Run};
 use crate::model::*;
 use crate::plan::{Frame, Key, Plan, Prim, Scope};
 use crate::scene::*;
@@ -176,6 +177,13 @@ fn chip(s: &str, size: f32, h: f32, look: &Look, color: Rgb) -> String {
 }
 
 /// 문서 하나를 그리는 데 필요한 것들.
+/// 노드에 다는 표시. 진행을 고르면 얼마나 끝났는지가, 아니면 할 일의 수가 보인다.
+#[derive(Clone, Copy, Default)]
+pub struct Badges<'a> {
+    pub run: Option<&'a Run>,
+    pub today: i32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Art<'a> {
     pub doc: &'a Document,
@@ -184,7 +192,7 @@ pub struct Art<'a> {
     /// 절차 하나만 볼 때, 관계없는 노드와 선을 흐리게 한다.
     pub scope: Scope,
     /// 세부 내용이 있는 노드에 표시를 단다. 누를 수 있는 화면에서만 켠다.
-    pub badges: bool,
+    pub badges: Option<Badges<'a>>,
 }
 
 impl Art<'_> {
@@ -325,7 +333,10 @@ impl Art<'_> {
         for (i, t) in b.desc.iter().enumerate() {
             *o += &text(pt(b.c.x, y + (i as f32 + 0.5) * DESC_LINE), DESC_SIZE, look.muted, MID, t);
         }
-        if self.badges && !node.detail.is_empty() {
+        if let Some(b) = self.badges {
+            self.work_badge(o, b, node, &r);
+        }
+        if self.badges.is_some() && !node.detail.is_empty() {
             let c = detail_badge(node.kind, &r);
             let _ = write!(
                 o,
@@ -337,6 +348,30 @@ impl Art<'_> {
         if node.link.is_some() {
             *o += &text(pt(r.max.x - 13.0, r.max.y - 13.0), 13.0, look.muted, MID_BOLD, "↗");
         }
+    }
+
+    fn work_badge(&self, o: &mut String, b: Badges, node: &Node, r: &Rect) {
+        let count = node.todos.iter().filter(|t| !t.text.trim().is_empty()).count();
+        if count == 0 {
+            return;
+        }
+        let items: Vec<Item> = b.run.map(|r| self.doc.work_items(r).into_iter().filter(|x| self.doc.nodes[x.node].id == node.id).collect()).unwrap_or_default();
+        let t = tally(&items, b.today);
+        let look = self.look;
+        let (label, fill, ink) = match b.run {
+            None => (format!("할 일 {count}"), look.panel, look.muted),
+            Some(_) if t.complete() => ("✓ 완료".to_string(), look.accent(PALETTE[2].2), Rgb(255, 255, 255)),
+            Some(_) if t.late > 0 => (format!("{}/{} 지연", t.done, t.all), look.accent(PALETTE[6].2), Rgb(255, 255, 255)),
+            Some(_) => (format!("{}/{}", t.done, t.all), look.ink, look.panel),
+        };
+        let w = text_width(&label, 11.5) + 18.0;
+        let c = pt(r.center().x, r.max.y);
+        let _ = write!(
+            o,
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"20\" rx=\"10\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"/>",
+            n(c.x - w / 2.0), n(c.y - 10.0), n(w), fill.hex(), if b.run.is_none() { look.border } else { look.panel }.hex()
+        );
+        *o += &text(c, 11.5, ink, MID_BOLD, &label);
     }
 
     // ── 움직이는 조각 ──
@@ -538,7 +573,7 @@ impl<'a> Poster<'a> {
         let k = (w / 860.0).clamp(1.0, 1.7);
         let top = if shot.title && !doc.title.is_empty() { 30.0 + 34.0 * k } else { MARGIN };
         let mut p = Poster {
-            art: Art { doc, scene, look: &shot.look, scope: shot.scope, badges: false },
+            art: Art { doc, scene, look: &shot.look, scope: shot.scope, badges: None },
             plan,
             shot: *shot,
             w,

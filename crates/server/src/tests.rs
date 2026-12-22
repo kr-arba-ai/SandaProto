@@ -114,7 +114,7 @@ async fn login_and_permissions() {
 
     let (one, two, three, ten) = (s.login("user1").await, s.login("user2").await, s.login("user3").await, s.login("user10").await);
     let h = one.home().await;
-    assert_eq!((h.me.id.as_str(), h.people.len(), h.spaces.len()), ("user1", 10, 2));
+    assert_eq!((h.me.id.as_str(), h.spaces.len()), ("user1", 2));
     let space = shared(&h).id.clone();
     let doc = shared(&h).docs[0].id.clone();
     let (path, docs) = (format!("/api/docs/{doc}"), format!("/api/spaces/{space}/docs"));
@@ -204,4 +204,84 @@ fn unknown_user_costs_the_same_as_wrong_password() {
     let t = Instant::now();
     assert!(!db::verify(None, "1234"));
     assert!(t.elapsed() > Duration::from_micros(500), "가짜 해시가 계산되지 않았다");
+}
+
+#[tokio::test]
+async fn people_are_found_only_by_exact_id() {
+    let s = Server::start().await;
+    let nine = s.login("user9").await;
+    // 누구의 화면에도 함께하지 않는 사람은 나오지 않는다.
+    let home = nine.call("GET", "/api/home", "").await.1;
+    assert!(!home.contains("user8"), "{home}");
+    assert_eq!(s.raw("GET", "/api/users/user8", "", "").await.0, 401);
+    assert_eq!(serde_json::from_str::<User>(&nine.call("GET", "/api/users/user8", "").await.1).unwrap().id, "user8");
+    for wrong in ["user", "USER8", "user8%25", "%25"] {
+        assert_eq!(nine.call("GET", &format!("/api/users/{wrong}"), "").await.0, 404, "{wrong}");
+    }
+    // 하나씩 맞혀 보는 것도 막는다.
+    for _ in 0..30 {
+        nine.call("GET", "/api/users/nobody", "").await;
+    }
+    assert_eq!(nine.call("GET", "/api/users/user8", "").await.0, 429);
+}
+
+#[tokio::test]
+async fn one_document_can_be_shared() {
+    let s = Server::start().await;
+    let (one, two, seven) = (s.login("user1").await, s.login("user2").await, s.login("user7").await);
+    let space = shared(&one.home().await).clone();
+    let made = one.call("POST", &format!("/api/spaces/{}/docs", space.id), r#"{"text":""}"#).await.1;
+    let (doc, other) = (&space.docs[0].id, &serde_json::from_str::<Created>(&made).unwrap().id);
+    let (path, members) = (format!("/api/docs/{doc}"), format!("/api/docs/{doc}/members"));
+    let give = |role: &str| format!("{{\"user\":\"user7\",\"role\":\"{role}\"}}");
+    assert_eq!(seven.call("POST", &members, &give("editor")).await.0, 404);
+    // 작업공간의 편집자도 문서를 밖으로 내보낼 수는 없다.
+    assert_eq!(two.call("POST", &members, &give("editor")).await.0, 403);
+    assert_eq!(one.call("POST", &members, &give("owner")).await.0, 400);
+    assert_eq!(one.call("POST", &members, r#"{"user":"nobody","role":"viewer"}"#).await.0, 404);
+    assert_eq!(one.call("POST", &members, &give("editor")).await.0, 204);
+    let h = seven.home().await;
+    assert_eq!((h.shared.len(), &h.shared[0].id), (1, doc));
+    assert!(h.spaces.iter().all(|s| s.id != space.id));
+    // 그 문서만 열리고, 옆 문서와 작업공간은 보이지 않으며, 지울 수도 없다.
+    assert_eq!(seven.call("GET", &path, "").await.0, 200);
+    assert_eq!(seven.call("GET", &format!("/api/docs/{other}"), "").await.0, 404);
+    assert_eq!(seven.call("DELETE", &path, "").await.0, 403);
+    let seen: DocShare = serde_json::from_str(&seven.call("GET", &members, "").await.1).unwrap();
+    assert!(!seen.manage && seen.members.is_empty());
+    let seen: DocShare = serde_json::from_str(&one.call("GET", &members, "").await.1).unwrap();
+    assert!(seen.manage && seen.members.len() == 1);
+    // 거두면 열어 둔 화면도 끊긴다.
+    let mut ws = seven.open(doc).await.unwrap();
+    assert_eq!(hello(&mut ws).await.2, Role::Editor);
+    assert_eq!(two.call("DELETE", &format!("{members}/user7"), "").await.0, 403);
+    assert_eq!(one.call("DELETE", &format!("{members}/user7"), "").await.0, 204);
+    until(&mut ws, |m| matches!(m, ToClient::Changed).then_some(())).await;
+    assert_eq!(seven.call("GET", &path, "").await.0, 404);
+}
+
+#[tokio::test]
+async fn checkers_only_check() {
+    let s = Server::start().await;
+    let (one, eight) = (s.login("user1").await, s.login("user8").await);
+    let space = shared(&one.home().await).id.clone();
+    let text = "제목 \"입사\"\n노드 첫날\n  할일 \"서명\"\n진행 r1 \"김민지\" 2026-12-29\n";
+    let made = one.call("POST", &format!("/api/spaces/{space}/docs"), &serde_json::to_string(&Text { text: text.into() }).unwrap()).await.1;
+    let doc = serde_json::from_str::<Created>(&made).unwrap().id;
+    assert_eq!(one.call("POST", &format!("/api/docs/{doc}/members"), r#"{"user":"user8","role":"checker"}"#).await.0, 204);
+    let (mut a, mut b) = (one.open(&doc).await.unwrap(), eight.open(&doc).await.unwrap());
+    let (rev, text, _) = hello(&mut a).await;
+    assert_eq!(hello(&mut b).await.2, Role::Checker);
+    // 제목과 이름을 함께 고치고 남의 이름으로 체크해도, 체크만 내 이름으로 남는다.
+    let sent = text.replace("\"입사\"", "\"망치기\"").replace("김민지", "아무개") + "\n완료 r1 첫날 서명 \"사장님\" 2026-12-29\n진행 r2 \"몰래\" 2026-12-29\n";
+    edit(&mut b, rev, sent).await;
+    let got = until(&mut a, |m| match m {
+        ToClient::Doc { body, .. } => Some(body.text),
+        _ => None,
+    })
+    .await;
+    assert!(got.contains("완료 r1 \"첫날\" \"서명\"") && got.contains("김민지"), "{got}");
+    for no in ["망치기", "아무개", "사장님", "몰래"] {
+        assert!(!got.contains(no), "{no}: {got}");
+    }
 }

@@ -20,9 +20,26 @@ impl Hub {
     pub fn new(doc: Document, rev: u64) -> Hub {
         Hub { past: VecDeque::from([(rev, doc.clone())]), doc, rev }
     }
-    /// 변경을 합치고 새 판 번호를 매긴다. 기준 판이 너무 오래되어 모르면 `None`.
-    pub fn apply(&mut self, base_rev: u64, edit: Document) -> Option<()> {
+    /// `who` 의 변경을 합치고 새 판 번호를 매긴다. 기준 판이 너무 오래되어 모르면 `None`.
+    /// `full` 이 거짓이면 할 일을 끝냈다는 표시만 받아들인다.
+    pub fn apply(&mut self, base_rev: u64, mut edit: Document, who: &str, full: bool) -> Option<()> {
         let base = &self.past.iter().find(|p| p.0 == base_rev)?.1;
+        if !full {
+            let sent = std::mem::replace(&mut edit, base.clone()).runs;
+            for r in &mut edit.runs {
+                if let Some(s) = sent.iter().find(|s| s.id == r.id) {
+                    r.checks = s.checks.clone();
+                }
+            }
+        }
+        // 누가 끝냈는지는 보낸 사람의 말이 아니라 로그인한 이름으로 적는다.
+        for r in &mut edit.runs {
+            let before = base.run(&r.id);
+            for c in &mut r.checks {
+                let known = before.and_then(|b| b.check(&c.node, &c.todo)).or(self.doc.run(&r.id).and_then(|b| b.check(&c.node, &c.todo)));
+                c.by = known.map_or(who, |k| &k.by).to_string();
+            }
+        }
         self.doc = merge(base, &edit, &self.doc);
         self.rev += 1;
         self.past.push_back((self.rev, self.doc.clone()));
@@ -150,7 +167,7 @@ mod tests {
                     }
                     2 => {
                         if let Some((rev, d)) = up[who].pop_front() {
-                            hub.apply(rev, d).unwrap();
+                            hub.apply(rev, d, "나", true).unwrap();
                             for (i, q) in down.iter_mut().enumerate() {
                                 q.push_back((hub.rev, wire(&hub.doc), i == who));
                             }
