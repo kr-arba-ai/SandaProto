@@ -163,7 +163,8 @@ fn keyboard(ed: Ed, help: RwSignal<bool>) {
             "Escape" => {
                 if ed.recording.get_untracked() {
                     ed.recording.set(false)
-                } else if ed.showing() {
+                } else if ed.showing() || ed.step.get_untracked().is_some() {
+                    ed.step.set(None);
                     ed.stop()
                 } else {
                     ed.sel.set(Sel::None)

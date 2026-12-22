@@ -395,7 +395,8 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .head { display: flex; align-items: center; gap: 6px; height: 30px; width: 100%; padding-right: 8px; font-size: 13px; }
 .head .icon { width: 13px; height: 13px; color: var(--c); }
 .head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.head.on { font-weight: 650; }
+.head.on { font-weight: 700; background: color-mix(in srgb, var(--c) 16%, var(--panel)); border-radius: 9px 0 0 9px; }
+.dock .scope .icon { width: 13px; height: 13px; }
 .lane { position: relative; height: 30px; border-top: 1px solid var(--edge); }
 .bar-step { position: absolute; top: 3px; bottom: 3px; border-radius: 9px; overflow: hidden; display: flex; align-items: center; gap: 5px; padding: 0 8px 0 5px; font-size: 12px; white-space: nowrap; background: color-mix(in srgb, var(--c) 20%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, var(--panel)), 1px 0 0 1px var(--panel); }
 .bar-step b { color: var(--c); font-size: 11px; }

@@ -45,6 +45,8 @@ pub fn PlayOptions(ed: Ed) -> impl IntoView {
 #[derive(Clone, Copy, PartialEq)]
 enum Grab {
     Seek,
+    /// 이미 고른 단계를 눌렀다. 끌면 재생 위치를 옮기고, 그대로 떼면 선택을 푼다.
+    Again,
     /// 단계 길이 바꾸기 (절차, 단계, 처음 길이)
     Length(u32, usize, f32),
     /// 절차 시작 옮기기 (절차, 처음 시작)
@@ -78,7 +80,7 @@ pub fn Dock(ed: Ed) -> impl IntoView {
         if g == Grab::Seek {
             ed.recording.set(false);
             ed.seek(t);
-        } else {
+        } else if g != Grab::Again {
             frozen.set(Some(span.get_untracked()));
         }
         grab.set(Some((g, t)));
@@ -89,6 +91,13 @@ pub fn Dock(ed: Ed) -> impl IntoView {
         let round = |v: f32| (v * 10.0).round() / 10.0;
         match g {
             Grab::Seek => ed.seek(t),
+            Grab::Again => {
+                let width = lanes.get_untracked().map_or(0.0, |l| l.client_width() as f32);
+                if (t - from).abs() / span.get_untracked() * width > 4.0 {
+                    grab.set(Some((Grab::Seek, t)));
+                    ed.seek(t);
+                }
+            }
             Grab::Length(p, s, d) => ed.edit_step(p, s, "len", |st| st.dur = Some(round(d + t - from).max(0.3))),
             Grab::Shift(p, d) => ed.edit(&format!("start{p}"), |doc| {
                 if let Some(p) = doc.proc_mut(p) {
@@ -97,9 +106,15 @@ pub fn Dock(ed: Ed) -> impl IntoView {
             }),
         }
     };
-    let release = move |_| {
-        grab.set(None);
+    let drop = move || {
         frozen.set(None);
+        grab.try_update(|g| g.take()).flatten()
+    };
+    let release = move |_| {
+        if drop().is_some_and(|(g, _)| g == Grab::Again) {
+            ed.step.set(None);
+            ed.stop();
+        }
     };
     let ticks = move || {
         let s = span.get();
@@ -114,7 +129,7 @@ pub fn Dock(ed: Ed) -> impl IntoView {
                 <div class="scope" role="group" aria-label="재생할 절차">
                     <button class:on=move || ed.scope.get() == Scope::All on:click=move |_| ed.set_scope(Scope::All)>"모든 절차"</button>
                     {move || match ed.scope.get() {
-                        Scope::Only(id) => ed.doc.with(|d| d.proc(id).map(|p| view! { <button class="on">{format!("‘{}’만", p.name)}</button> })),
+                        Scope::Only(id) => ed.doc.with(|d| d.proc(id).map(|p| view! { <button class="on" title="누르면 모든 절차로 돌아가요" on:click=move |_| ed.set_scope(Scope::All)>{format!("‘{}’만", p.name)}{icon("close")}</button> })),
                         _ => None,
                     }}
                 </div>
@@ -127,14 +142,15 @@ pub fn Dock(ed: Ed) -> impl IntoView {
                     <For each=move || ids.get() key=|id| *id children=move |id| {
                         let info = Memo::new(move |_| ed.doc.with(|d| d.proc(id).map(|p| (p.name.clone(), p.color))));
                         view! {
-                            <button class="head" class:on=move || ed.proc.get() == Some(id) style=move || info.get().map(|i| format!("--c:{}", ed.ui.look().accent(i.1).hex()))
-                                title="이 절차만 재생" on:click=move |_| ed.solo(id)>
+                            <button class="head" class:on=move || ed.scope.get() == Scope::Only(id) aria-pressed=move || (ed.scope.get() == Scope::Only(id)).to_string() style=move || info.get().map(|i| format!("--c:{}", ed.ui.look().accent(i.1).hex()))
+                                title=move || if ed.scope.get() == Scope::Only(id) { "다시 누르면 모든 절차로 돌아가요" } else { "이 절차만 재생" }
+                                on:click=move |_| if ed.scope.get_untracked() == Scope::Only(id) { ed.set_scope(Scope::All) } else { ed.solo(id) }>
                                 {icon("play")}<span>{move || info.get().map(|i| i.0)}</span>
                             </button>
                         }
                     } />
                 </div>
-                <div class="lanes" node_ref=lanes on:pointerdown=move |e| start(e, Grab::Seek) on:pointermove=drag on:pointerup=release on:pointercancel=release>
+                <div class="lanes" node_ref=lanes on:pointerdown=move |e| start(e, Grab::Seek) on:pointermove=drag on:pointerup=release on:pointercancel=move |_| { drop(); }>
                     <div class="ruler">{ticks}</div>
                     <For each=move || ids.get() key=|id| *id children=move |id| view! { <Lane ed id span start=Callback::new(move |(e, g)| start(e, g)) /> } />
                     <div class="head-line" style=move || format!("left:{}%", ed.t.get() / span.get() * 100.0)></div>
@@ -168,7 +184,12 @@ fn Lane(ed: Ed, id: u32, span: Memo<f32>, start: Callback<(PointerEvent, Grab)>)
                     <div class="bar-step" class:on=move || ed.proc.get() == Some(id) && ed.step.get() == Some(i)
                         style=move || { let (a, b) = span_of(); format!("left:{}%;width:{}%", a / span.get() * 100.0, (b - a) / span.get() * 100.0) }
                         title=move || text(i)
-                        on:pointerdown=move |e: PointerEvent| { ed.proc.set(Some(id)); ed.step.set(Some(i)); start.run((e, Grab::Seek)) }>
+                        on:pointerdown=move |e: PointerEvent| {
+                            let again = ed.proc.get_untracked() == Some(id) && ed.step.get_untracked() == Some(i);
+                            ed.proc.set(Some(id));
+                            ed.step.set(Some(i));
+                            start.run((e, if again { Grab::Again } else { Grab::Seek }))
+                        }>
                         <b>{i + 1}</b><span>{move || text(i)}</span>
                         <Show when=move || ed.can_edit.get()>
                             <i title="끌어서 길이 바꾸기" on:pointerdown=move |e: PointerEvent| { let (a, b) = span_of(); start.run((e, Grab::Length(id, i, b - a))) }></i>
