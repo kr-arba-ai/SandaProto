@@ -1,18 +1,78 @@
+<div align="center">
+
 # Sanda Proto
 
-절차를 그리고, 움직이고, 함께 고치는 도구입니다. 여러 절차를 한 그림 위에서 동시에, 또는 이어서 보여 줄 수 있어 수업과 업무 설명에 알맞습니다. 서버, 화면, 빌드 도구가 모두 Rust입니다.
+### 그림으로 그린 절차가 살아 움직여요
 
-![첫 화면](docs/첫화면.png)
+절차를 그리고, 움직이고, 함께 고치는 프로토타이핑 도구입니다.<br>
+여러 절차를 한 그림 위에서 동시에 또는 이어서 보여 줄 수 있어 수업과 업무 설명에 알맞습니다.
 
-![편집기 화면](docs/편집기.png)
+![Rust](https://img.shields.io/badge/Rust-100%25-ef6617?style=for-the-badge&logo=rust&logoColor=white)
+![WebAssembly](https://img.shields.io/badge/화면-WebAssembly-654ff0?style=for-the-badge&logo=webassembly&logoColor=white)
+![SQLite](https://img.shields.io/badge/저장-SQLite-2f6bff?style=for-the-badge&logo=sqlite&logoColor=white)
+![한국어](https://img.shields.io/badge/언어-한국어-12935b?style=for-the-badge)
 
-아래 그림은 Sanda Proto가 내보낸 움직이는 SVG입니다.
+[둘러보기](#둘러보기) · [켜기](#켜기) · [쓰는 법](#쓰는-법) · [함께 쓰기](#함께-쓰기) · [스크립트](#스크립트) · [고치는 사람에게](#고치는-사람에게)
 
-![카페 주문 예제](docs/카페주문.svg)
+<br>
+
+<img src="docs/카페주문.svg" alt="Sanda Proto가 내보낸 움직이는 카페 주문 절차" width="100%">
+
+<sub>Sanda Proto에서 내보낸 움직이는 SVG입니다.</sub>
+
+</div>
+
+## 무엇을 할 수 있나요
+
+| 🎬 움직이는 절차 | ✅ 업무 체크리스트 | 🤝 함께 쓰기 |
+| --- | --- | --- |
+| 여러 절차를 색으로 나눠 동시에 재생하고, 발표 화면에서 한 단계씩 넘깁니다 | 단계마다 할 일, 담당, 기한을 적고 사람마다 진행을 따로 봅니다 | 동시에 고치고, 문서 하나나 작업공간을 아이디로 나눕니다 |
+
+| ✍️ 한 줄로 시작 | 📝 글로 고치기 | 📤 내보내기 |
+| --- | --- | --- |
+| `손님 -> 계산대 -> 주방` 을 적으면 바로 그림이 됩니다 | 그림과 스크립트가 늘 같은 내용입니다 | 웹페이지, GIF, 움직이는 SVG, PNG로 만듭니다 |
+
+## 둘러보기
+
+### 시작 화면
+
+<img src="docs/첫화면.png" alt="로그인 화면" width="100%">
+
+### 내 작업공간
+
+한 줄로 적으면 바로 문서가 됩니다. 만든 문서는 카드로 모입니다.
+
+<img src="docs/목록.png" alt="문서 목록" width="100%">
+
+### 편집기
+
+왼쪽에는 절차, 가운데에는 그림, 아래에는 시간표가 있습니다.
+
+<img src="docs/편집기.png" alt="편집기" width="100%">
+
+### 발표
+
+<img src="docs/발표.png" alt="발표 화면" width="100%">
+
+### 업무 체크
+
+<img src="docs/업무체크.png" alt="신입 입사 체크리스트" width="100%">
+
+| 한눈에 보기 | 아이디로 공유 |
+| :---: | :---: |
+| <img src="docs/진행현황.png" alt="진행 현황 표"> | <img src="docs/공유.png" alt="공유 창"> |
 
 ## 켜기
 
-[Rust](https://rustup.rs)만 있으면 됩니다. 윈도우에서는 파일을 두 번 누르세요.
+[Rust](https://rustup.rs)만 있으면 됩니다.
+
+```powershell
+git clone https://github.com/kr-arba-ai/SandaProto.git
+cd SandaProto
+cargo run
+```
+
+윈도우에서는 파일을 두 번 누르세요.
 
 | 파일 | 하는 일 |
 | --- | --- |
@@ -35,6 +95,7 @@
 | 움직이는 SVG로 바꾸기 | `cargo run -- svg 문서.sanda` |
 | 재생되는 HTML로 바꾸기 | `cargo run -- html 문서.sanda` |
 
+> [!WARNING]
 > 계정은 개발용입니다. 비밀번호가 모두 같으므로 인터넷에 열어 두지 마세요.
 
 서버 없이 혼자 쓰려면 `dist/sanda.html` 을 두 번 눌러 여세요. 문서는 그 브라우저에 저장됩니다.
@@ -50,8 +111,6 @@
 노드에는 **세부 내용**을 쓸 수 있습니다. 노드를 고르고 `D` 를 누르거나 오른쪽의 `세부 내용 쓰기` 를 누르세요. 발표와 내보낸 웹페이지에서는 그 노드를 누르면 옆에 펼쳐집니다.
 
 ### 업무 체크리스트로 쓰기
-
-![업무 체크리스트](docs/업무체크.png)
 
 신입 입사 체크, 점검, 인수인계처럼 **할 일이 있는 절차**에 씁니다. `예제로 시작` 에서 `신입 입사 체크` 를 열어 보세요.
 
