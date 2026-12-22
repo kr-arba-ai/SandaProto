@@ -1,6 +1,7 @@
 //! 편집 화면 전체: 위쪽 막대, 그림판, 양옆 판, 시간표, 단축키.
 
 use crate::canvas::{peer_color, Canvas};
+use crate::detail::{self, Detail};
 use crate::dock::Dock;
 use crate::export::{file_name, ExportDialog};
 use crate::home::{self, ShareDialog};
@@ -158,6 +159,7 @@ fn keyboard(ed: Ed, help: RwSignal<bool>) {
             }
             _ if ctrl || e.alt_key() => {}
             "Delete" | "Backspace" => ed.delete_selection(),
+            "Escape" if ed.detail.get_untracked().is_some() => {}
             "Escape" => {
                 if ed.recording.get_untracked() {
                     ed.recording.set(false)
@@ -179,13 +181,24 @@ fn keyboard(ed: Ed, help: RwSignal<bool>) {
                     ed.create_next(id, side)
                 }
             }
+            "KeyD" => match picked.node_ids() {
+                _ if ed.detail.get_untracked().is_some() => ed.close_detail(),
+                [id] => {
+                    e.prevent_default();
+                    detail::open(ed, id.clone())
+                }
+                _ => {}
+            },
             "KeyG" => ed.make_group(),
             "KeyR" => if ed.recording.get_untracked() { ed.recording.set(false) } else if ed.can_edit.get_untracked() { ed.start_recording() },
             "KeyN" if ed.can_edit.get_untracked() => {
                 e.prevent_default();
                 ed.create_node(free_spot(ed), Kind::Box, None)
             }
-            "KeyP" => ed.mode.set(Mode::Present),
+            "KeyP" => {
+                ed.detail.set(None);
+                ed.mode.set(Mode::Present)
+            }
             "KeyF" => ed.refit.update(|n| *n += 1),
             "Home" => ed.stop(),
             "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" => {
@@ -387,7 +400,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
                 {on_server.then(|| view! { <button class="b" on:click=share>{icon("share")}<span>"공유"</span></button> })}
                 {embedded.then(|| view! { <button class="b" title="고친 내용은 이 파일에 저장되지 않아요" on:click=save_copy>"산다 파일로 저장"</button> })}
                 <button class="b" on:click=move |_| { ed.playing.set(false); export.set(true) }>{icon("export")}<span>"내보내기"</span></button>
-                <button class="b primary" title="발표 화면 (P)" on:click=move |_| { ed.recording.set(false); ed.stop(); ed.mode.set(Mode::Present) }>{icon("play")}<span>"발표"</span></button>
+                <button class="b primary" title="발표 화면 (P)" on:click=move |_| { ed.recording.set(false); ed.stop(); ed.detail.set(None); ed.mode.set(Mode::Present) }>{icon("play")}<span>"발표"</span></button>
             </header>
             <Side ed />
             <div class="stage" on:dragover=|e: ev::DragEvent| e.prevent_default() on:drop=drop_file>
@@ -413,6 +426,7 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
                     </div>
                 </Show>
                 <Inspector ed />
+                <Detail ed />
                 <RecordBar ed />
                 <Show when=move || ed.showing()><Captions ed /></Show>
                 <div class="zoom">
@@ -428,11 +442,12 @@ fn Workbench(ed: Ed, back: Callback<()>, export: RwSignal<bool>, help: RwSignal<
 
 #[component]
 fn Help(open: RwSignal<bool>) -> impl IntoView {
-    const KEYS: [(&str, &str); 16] = [
+    const KEYS: [(&str, &str); 17] = [
         ("빈 곳 두 번 누르기, N", "노드 만들기"),
         ("Tab", "고른 노드에 이어 만들기"),
         ("노드 옆 + 끌기", "다른 노드와 잇기"),
         ("두 번 누르기, Enter", "이름 고치기"),
+        ("D", "고른 노드의 세부 내용 쓰기, 보기"),
         ("R", "절차 기록 시작 / 끝"),
         ("Space", "재생 / 일시정지"),
         ("← →", "이전 / 다음 단계"),

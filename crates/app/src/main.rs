@@ -1,6 +1,7 @@
 //! 산다 화면. 서버로 열면 로그인과 함께 쓰기가, 파일로 열면 혼자 쓰기가, 문서가 담겨 있으면 재생기가 된다.
 
 mod canvas;
+mod detail;
 mod dock;
 mod editor;
 mod export;
@@ -11,6 +12,7 @@ mod panel;
 mod present;
 mod state;
 mod ui;
+mod world;
 
 use leptos::ev;
 use leptos::prelude::*;

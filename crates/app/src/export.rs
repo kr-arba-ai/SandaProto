@@ -212,7 +212,7 @@ pub fn ExportDialog(ed: Ed, open: RwSignal<bool>) -> impl IntoView {
             Scope::All if d.procs.len() == 1 => d.procs.first().map(|p| p.id),
             _ => None,
         });
-        Shot { look: if dark.get() { DARK } else { LIGHT }, scope: s, title: title.get(), captions: captions.get() && !still(), numbers: numbers.flatten() }
+        Shot { look: if dark.get() { DARK } else { LIGHT }, scope: s, title: title.get(), captions: captions.get() && !still(), numbers: numbers.flatten(), ground: true }
     };
     let preview = move || {
         if !open.get() || !picture() {

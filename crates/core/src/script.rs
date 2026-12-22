@@ -58,6 +58,7 @@ const ICON: [&str; 2] = ["아이콘", "icon"];
 const MARK: [&str; 2] = ["표시", "mark"];
 const IMAGE: [&str; 2] = ["이미지", "image"];
 const LINK: [&str; 2] = ["링크", "link"];
+const DETAIL: [&str; 2] = ["자세히", "detail"];
 const DASHED: [&str; 2] = ["점선", "dashed"];
 const BOTH: [&str; 2] = ["양방향", "both"];
 const START: [&str; 2] = ["시작", "start"];
@@ -473,6 +474,7 @@ impl Parser {
                 Tok::Str(s) => label = s,
                 Tok::Word(w) if ICON.contains(&w.as_str()) => n.icon = Some(cur.value(&w)?),
                 Tok::Word(w) if IMAGE.contains(&w.as_str()) => n.image = Some(cur.value(&w)?),
+                Tok::Word(w) if DETAIL.contains(&w.as_str()) => n.detail = cur.value(&w)?,
                 Tok::Word(w) if LINK.contains(&w.as_str()) => {
                     let url = cur.value(&w)?;
                     if !safe_link(&url) {
@@ -872,6 +874,9 @@ pub fn write_body(doc: &Document) -> String {
         p.extend(n.icon.iter().map(|i| format!("아이콘 {}", quote(i))));
         p.extend(n.image.iter().map(|i| format!("이미지 {}", quote(i))));
         p.extend(n.link.iter().map(|i| format!("링크 {}", quote(i))));
+        if !n.detail.is_empty() {
+            p.push(format!("자세히 {}", quote(&n.detail)));
+        }
         w.line("", p);
     }
     w.gap();
@@ -961,7 +966,7 @@ pub fn highlight(line: &str) -> Vec<(Range<usize>, char)> {
     let lx = lex(line);
     let lead = statement(&lx.toks).is_some();
     let mods: Vec<&str> =
-        [ICON, MARK, IMAGE, LINK, DASHED, BOTH, START, AFTER].into_iter().flatten().collect();
+        [ICON, MARK, IMAGE, LINK, DETAIL, DASHED, BOTH, START, AFTER].into_iter().flatten().collect();
     let mut out: Vec<(Range<usize>, char)> = lx
         .toks
         .iter()
@@ -1036,6 +1041,17 @@ mod tests {
         let d = clean("절차 a\n  \"결제 창\" -> 서버\n노드 pay \"결제 창\\n카드 번호 입력\"");
         assert_eq!(d.nodes.len(), 2);
         assert_eq!(d.procs[0].steps[0].legs(), [("pay", "서버")]);
+    }
+
+    #[test]
+    fn detail_survives_quotes_and_lines() {
+        let d = clean("노드 a \"가\" 자세히 \"첫 줄\\n- \\\"둘\\\"\"\nnode b detail \"x\"");
+        assert_eq!(d.nodes[0].detail, "첫 줄\n- \"둘\"");
+        assert_eq!(d.nodes[1].detail, "x");
+        assert_eq!(clean(&write(&d)).nodes, d.nodes);
+        let mut d = d;
+        d.nodes[0].detail = "끝에 빈 줄\n\n역\\슬래시 ".into();
+        assert_eq!(clean(&write(&d)).nodes, d.nodes);
     }
 
     #[test]

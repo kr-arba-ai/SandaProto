@@ -116,7 +116,7 @@ fn run() -> Result<(), String> {
         ["svg", file, ref rest @ ..] => {
             let doc = script::parse(&read(file)?).0;
             let look = if args.options.contains_key("dark") { DARK } else { LIGHT };
-            let shot = Shot { look, scope: Scope::All, title: true, captions: true, numbers: None };
+            let shot = Shot { look, scope: Scope::All, title: true, captions: true, numbers: None, ground: true };
             let scene = Scene::build(&doc);
             let plan = Plan::build(&doc, &scene, shot.scope);
             let poster = Poster::new(&doc, &scene, &plan, &shot);

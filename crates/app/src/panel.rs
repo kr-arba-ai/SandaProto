@@ -649,6 +649,15 @@ fn NodeProps(ed: Ed) -> impl IntoView {
                 ed.edit(&format!("label{id}"), |d| now = d.settle_id(&id, &was));
                 if now != id && ed.sel.get_untracked().node_ids() == [id] { ed.sel.set(Sel::Nodes(vec![now])) }
             } />
+        <button class="more-text" title="자세히 보기 (D)" on:click=move |_| if let Some(n) = node.get_untracked() { crate::detail::open(ed, n.id) }>
+            {move || {
+                let first = node.get().and_then(|n| n.detail.lines().map(|l| l.trim_start_matches(['#', '-', ' ']).replace("**", "")).find(|l| !l.is_empty()));
+                match first {
+                    Some(l) => view! { <b>"자세히 보기"</b><span>{l}</span> }.into_any(),
+                    None => view! { <b>"세부 내용 쓰기"</b><span>"누르면 넓은 칸이 펴져요"</span> }.into_any(),
+                }
+            }}
+        </button>
         <Shapes ed value=Signal::derive(move || node.get().map(|n| n.kind)) />
         <Swatches none=true value=Signal::derive(move || node.get().and_then(|n| n.color)) on_pick=move |c| each_node(ed, "", |n| n.color = c) />
         <div class="row">

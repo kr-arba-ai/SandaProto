@@ -22,18 +22,18 @@ pub struct Look {
 }
 
 pub const LIGHT: Look = Look {
-    bg: Rgb(0xfb, 0xfb, 0xfa),
+    bg: Rgb(0xf6, 0xf7, 0xf9),
     panel: Rgb(0xff, 0xff, 0xff),
-    ink: Rgb(0x1a, 0x1d, 0x23),
-    muted: Rgb(0x63, 0x6b, 0x78),
+    ink: Rgb(0x10, 0x13, 0x1a),
+    muted: Rgb(0x5a, 0x63, 0x72),
     line: Rgb(0x94, 0x9b, 0xa7),
     border: Rgb(0xc4, 0xc9, 0xd1),
-    group: Rgb(0xf0, 0xf1, 0xf3),
+    group: Rgb(0xeb, 0xed, 0xf1),
     dark: false,
 };
 
 pub const DARK: Look = Look {
-    bg: Rgb(0x14, 0x16, 0x1a),
+    bg: Rgb(0x12, 0x15, 0x1b),
     panel: Rgb(0x22, 0x26, 0x2d),
     ink: Rgb(0xf0, 0xf2, 0xf5),
     muted: Rgb(0xa3, 0xab, 0xb8),
@@ -183,6 +183,8 @@ pub struct Art<'a> {
     pub look: &'a Look,
     /// 절차 하나만 볼 때, 관계없는 노드와 선을 흐리게 한다.
     pub scope: Scope,
+    /// 세부 내용이 있는 노드에 표시를 단다. 누를 수 있는 화면에서만 켠다.
+    pub badges: bool,
 }
 
 impl Art<'_> {
@@ -322,6 +324,15 @@ impl Art<'_> {
         y += rows * TITLE_LINE + if rows > 0.0 { 3.0 } else { 0.0 };
         for (i, t) in b.desc.iter().enumerate() {
             *o += &text(pt(b.c.x, y + (i as f32 + 0.5) * DESC_LINE), DESC_SIZE, look.muted, MID, t);
+        }
+        if self.badges && !node.detail.is_empty() {
+            let c = detail_badge(node.kind, &r);
+            let _ = write!(
+                o,
+                "<circle cx=\"{0}\" cy=\"{1}\" r=\"10\" fill=\"{2}\" stroke=\"{3}\" stroke-width=\"2\"/>\
+                 <path d=\"M{4} {5}h8M{4} {1}h8M{4} {6}h4.5\" stroke=\"{3}\" stroke-width=\"1.6\" stroke-linecap=\"round\"/>",
+                n(c.x), n(c.y), look.ink.hex(), look.panel.hex(), n(c.x - 4.0), n(c.y - 3.2), n(c.y + 3.2)
+            );
         }
         if node.link.is_some() {
             *o += &text(pt(r.max.x - 13.0, r.max.y - 13.0), 13.0, look.muted, MID_BOLD, "↗");
@@ -492,6 +503,8 @@ pub struct Shot {
     pub captions: bool,
     /// 이 절차의 단계 번호를 적는다.
     pub numbers: Option<u32>,
+    /// 바탕을 칠한다. 끄면 놓인 곳의 색이 비친다.
+    pub ground: bool,
 }
 
 const MARGIN: f32 = 36.0;
@@ -525,7 +538,7 @@ impl<'a> Poster<'a> {
         let k = (w / 860.0).clamp(1.0, 1.7);
         let top = if shot.title && !doc.title.is_empty() { 30.0 + 34.0 * k } else { MARGIN };
         let mut p = Poster {
-            art: Art { doc, scene, look: &shot.look, scope: shot.scope },
+            art: Art { doc, scene, look: &shot.look, scope: shot.scope, badges: false },
             plan,
             shot: *shot,
             w,
@@ -619,9 +632,10 @@ impl<'a> Poster<'a> {
         let numbers = self.shot.numbers.map(|id| a.numbers(id)).unwrap_or_default();
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"{FONT}\">\
-             <rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>{title}<g transform=\"translate({} {})\">{}{under}{}{numbers}{over}</g>{captions}</svg>",
-            look.bg.hex(), n(self.offset.x), n(self.offset.y), a.under(), a.over(),
-            w = self.w, h = self.h
+             {ground}{title}<g transform=\"translate({} {})\">{}{under}{}{numbers}{over}</g>{captions}</svg>",
+            n(self.offset.x), n(self.offset.y), a.under(), a.over(),
+            w = self.w, h = self.h,
+            ground = if self.shot.ground { format!("<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>", self.w, self.h, look.bg.hex()) } else { String::new() }
         )
     }
 
@@ -768,7 +782,7 @@ mod tests {
         f(&Poster::new(&doc, &scene, &plan, &shot))
     }
 
-    const SHOT: Shot = Shot { look: LIGHT, scope: Scope::All, title: true, captions: true, numbers: Some(1) };
+    const SHOT: Shot = Shot { look: LIGHT, scope: Scope::All, title: true, captions: true, numbers: Some(1), ground: true };
 
     #[test]
     fn every_example_draws() {

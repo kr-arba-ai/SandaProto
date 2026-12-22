@@ -68,6 +68,9 @@ pub fn Dock(ed: Ed) -> impl IntoView {
             return;
         }
         e.stop_propagation();
+        // 끄는 동안 글자가 선택되지 않게 한다. 적고 있던 칸은 여기서 마무리한다.
+        e.prevent_default();
+        crate::js::blur();
         if let Some(l) = lanes.get_untracked() {
             let _ = l.set_pointer_capture(e.pointer_id());
         }

@@ -5,6 +5,7 @@ use crate::export::file_name;
 use crate::js;
 use crate::state::*;
 use crate::ui::*;
+use crate::world::Backdrop;
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -147,6 +148,7 @@ pub fn Login(done: Callback<()>) -> impl IntoView {
     let pw = RwSignal::new(String::new());
     let wrong = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
+    let gone = RwSignal::new(false);
     let submit = move |e: ev::SubmitEvent| {
         e.prevent_default();
         if busy.get_untracked() {
@@ -159,26 +161,41 @@ pub fn Login(done: Callback<()>) -> impl IntoView {
             let r = call("POST", "/api/login", body).await;
             busy.set(false);
             match r {
-                Ok(_) => done.run(()),
+                Ok(_) => {
+                    // 색이 화면을 덮는 동안 기다렸다가 넘어간다.
+                    gone.set(true);
+                    if !js::calm() {
+                        js::pause(520).await;
+                    }
+                    done.run(())
+                }
                 Err((_, m)) => wrong.set(m),
             }
         });
     };
-    let art = {
-        let d = script::parse(examples::ALL[0].script).0;
-        move || picture(&d, ui().dark.get(), true, false)
-    };
+    // 로그인도 하나의 절차다. 칸을 채울 때마다 토큰이 다음 자리로 간다.
+    let at = Memo::new(move |_| match () {
+        _ if busy.get() || gone.get() => 2,
+        _ if id.with(|v| v.trim().is_empty()) => 0,
+        _ if pw.with(|v| v.is_empty()) => 1,
+        _ => 2,
+    });
+    let stop = move |i: usize| move || at.get() >= i;
     view! {
-        <main class="login">
+        <main class="login" class:gone=gone>
+            <Backdrop />
             <form on:submit=submit>
                 <h1 class="brand">"산다"</h1>
-                <p>"절차를 그리고, 움직이고, 함께 고쳐요."</p>
-                <label>"아이디"<input name="username" autocomplete="username" autofocus prop:value=move || id.get() on:input=move |e| id.set(event_target_value(&e)) /></label>
-                <label>"비밀번호"<input name="password" type="password" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label>
+                <p>"그림으로 그린 절차가 "<br/>"살아 움직여요."</p>
+                <div class="rail" class:shake=move || wrong.with(|w| !w.is_empty()) style=move || format!("--at:{}", at.get())>
+                    <i class="token"></i>
+                    <label class:done=stop(1)>"아이디"<input name="username" autocomplete="username" autofocus prop:value=move || id.get() on:input=move |e| { wrong.set(String::new()); id.set(event_target_value(&e)) } /></label>
+                    <label class:done=stop(2)>"비밀번호"<input name="password" type="password" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| { wrong.set(String::new()); pw.set(event_target_value(&e)) } /></label>
+                    <div><button class="b primary big" type="submit" prop:disabled=move || busy.get()>"로그인"{icon("right")}</button></div>
+                </div>
                 <p class="wrong" role="alert">{move || wrong.get()}</p>
-                <button class="b primary big" type="submit" prop:disabled=move || busy.get()>"로그인"</button>
             </form>
-            <img class="demo" alt="카페 주문 절차가 움직이는 예시" src=art />
+            <p class="nudge">"노드를 끌거나 눌러 보세요"</p>
         </main>
     }
 }
@@ -186,10 +203,10 @@ pub fn Login(done: Callback<()>) -> impl IntoView {
 // ───────────────────────── 목록 ─────────────────────────
 
 /// 문서를 그림 하나로. 다른 그림과 섞이지 않게 data URI로 만든다.
-fn picture(d: &Document, dark: bool, animated: bool, title: bool) -> String {
+fn picture(d: &Document, dark: bool, animated: bool) -> String {
     let scene = Scene::build(d);
     let plan = Plan::build(d, &scene, Scope::All);
-    let shot = Shot { look: if dark { DARK } else { LIGHT }, scope: Scope::All, title, captions: false, numbers: None };
+    let shot = Shot { look: if dark { DARK } else { LIGHT }, scope: Scope::All, title: false, captions: false, numbers: None, ground: false };
     let p = Poster::new(d, &scene, &plan, &shot);
     let svg = if animated && plan.total > 0.0 { p.animated() } else { p.still(None) };
     format!("data:image/svg+xml,{}", String::from(js_sys::encode_uri_component(&svg)))
@@ -212,6 +229,85 @@ pub async fn load_home(home: RwSignal<Option<wire::Home>>) -> Result<(), Failure
         home.try_set(Some(h));
     }
     Ok(())
+}
+
+/// 적는 대로 움직이는 그림이 되는 칸. 비어 있으면 스스로 예시를 적어 보인다.
+#[component]
+fn Composer(#[prop(into)] make: Callback<String>) -> impl IntoView {
+    const DEMOS: [&str; 4] = [
+        "손님 -> 계산대 -> 주방, 음료대 -> 손님",
+        "신청 -> 팀장 -> 재무팀 -> 지급 / 신청 -> 총무팀",
+        "바다 -> 구름 -> 산 -> 강 -> 바다",
+        "브라우저 -> 서버 -> 데이터베이스 -> 서버 -> 브라우저",
+    ];
+    let text = RwSignal::new(String::new());
+    let calm = js::calm();
+    // 예시: (몇 번째, 몇 글자)
+    let demo = RwSignal::new((0usize, if calm { usize::MAX } else { 0 }));
+    if !calm {
+        let timer = set_interval_with_handle(
+            move || {
+                if text.with_untracked(|t| t.is_empty()) {
+                    demo.update(|(i, n)| {
+                        *n += 1;
+                        // 다 적고 나면 움직임을 볼 시간을 준다.
+                        if *n > DEMOS[*i].chars().count() + 75 {
+                            (*i, *n) = ((*i + 1) % DEMOS.len(), 0);
+                        }
+                    })
+                }
+            },
+            std::time::Duration::from_millis(80),
+        )
+        .ok();
+        on_cleanup(move || if let Some(t) = timer { t.clear() });
+    }
+    let typed = move || {
+        let (i, n) = demo.get();
+        DEMOS[i].chars().take(n).collect::<String>()
+    };
+    // 이름을 적는 도중에는 그림을 다시 그리지 않는다. 그릴 때마다 움직임이 처음부터 시작하기 때문이다.
+    let settled = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        let now = text.get();
+        js::after(260, move || {
+            if text.try_get_untracked().is_some_and(|t| t == now) && settled.try_get_untracked().is_some_and(|s| s != now) {
+                settled.set(now);
+            }
+        });
+    });
+    let shown = Memo::new(move |_| {
+        if text.with(|t| !t.is_empty()) && settled.with(|s| !s.is_empty()) {
+            return quick(&settled.get());
+        }
+        let (i, n) = demo.get();
+        let whole = DEMOS[i];
+        if n >= whole.chars().count() {
+            return quick(whole);
+        }
+        // 화살표나 쉼표까지 적은 이름만 그린다.
+        let t = typed();
+        let cut = t.rfind([' ']).map_or("", |c| &t[..c]);
+        quick(cut.trim_end_matches([' ', '-', '>', ',', '/']))
+    });
+    let go = move || {
+        let t = text.get_untracked();
+        let d = quick(if t.trim().is_empty() { DEMOS[demo.get_untracked().0] } else { &t });
+        make.run(script::write(&d));
+    };
+    view! {
+        <section class="hero">
+            <Backdrop dark=true doc=shown />
+            <form on:submit=move |e: ev::SubmitEvent| { e.prevent_default(); go() }>
+                <h2>"한 줄로 적으면"<br/>"바로 움직여요"</h2>
+                <div class="line">
+                    <input aria-label="절차를 한 줄로 적기" spellcheck="false" autocomplete="off" placeholder=typed prop:value=move || text.get() on:input=move |e| text.set(event_target_value(&e)) />
+                    <button class="b primary" type="submit">"만들기"{icon("right")}</button>
+                </div>
+                <p><kbd>"->"</kbd>"다음으로 "<kbd>","</kbd>"동시에 "<kbd>"/"</kbd>"다른 절차"</p>
+            </form>
+        </section>
+    }
 }
 
 /// 문서 목록 화면. `home` 이 있으면 서버, 없으면 이 브라우저.
@@ -416,6 +512,7 @@ pub fn Library(server: bool, home: RwSignal<Option<wire::Home>>, open_doc: Callb
                         <button class="b primary" on:click=move |_| add(String::new())>{icon("plus")}"새 문서"</button>
                     </Show>
                 </header>
+                <Show when=can_edit><Composer make=add /></Show>
                 <div class="cards">
                     <For each=move || docs.get() key=|d| (d.id.clone(), d.updated, d.title.clone()) children=move |d| {
                         let id = StoredValue::new(d.id.clone());
@@ -468,12 +565,22 @@ fn Thumb(server: bool, id: String) -> impl IntoView {
             doc.try_set(Some(script::parse(&t).0));
         }
     });
+    // 첫 절차의 색이 그 문서의 색이 된다.
+    let tint = move || doc.with(|d| d.as_ref().and_then(|d| d.procs.first()).map(|p| format!("--c:{}", ui.look().accent(p.color).hex())));
+    let tilt = move |e: web_sys::PointerEvent| {
+        let Some(t) = e.current_target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) else { return };
+        let r = t.get_bounding_client_rect();
+        let s = web_sys::HtmlElement::style(&t);
+        let part = |v: i32, a: f64, len: f64| ((v as f64 - a) / len.max(1.0) - 0.5).clamp(-0.5, 0.5);
+        let _ = s.set_property("--x", &format!("{:.3}", part(e.client_x(), r.left(), r.width())));
+        let _ = s.set_property("--y", &format!("{:.3}", part(e.client_y(), r.top(), r.height())));
+    };
     view! {
-        <span class="thumb" on:pointerenter=move |_| hover.set(true) on:pointerleave=move |_| hover.set(false)>
+        <span class="thumb" style=tint on:pointermove=tilt on:pointerenter=move |_| hover.set(true) on:pointerleave=move |_| hover.set(false)>
             {move || doc.with(|d| d.as_ref().map(|d| if d.nodes.is_empty() {
                 view! { <i>"빈 문서"</i> }.into_any()
             } else {
-                view! { <img alt="" draggable="false" src=picture(d, ui.dark.get(), hover.get(), false) /> }.into_any()
+                view! { <img alt="" draggable="false" src=picture(d, ui.dark.get(), hover.get()) /> }.into_any()
             }))}
         </span>
     }

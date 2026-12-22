@@ -168,6 +168,8 @@ pub struct Node {
     /// [`Document::assets`] 의 이름.
     pub image: Option<String>,
     pub link: Option<String>,
+    /// "자세히 보기"에서 보여 줄 긴 글.
+    pub detail: String,
     /// 중심 좌표. 없으면 자동 배치.
     pub pos: Option<Pt>,
     /// 없으면 글자 양에 맞춘다.
@@ -576,6 +578,7 @@ impl Document {
             && n.icon.is_none()
             && n.image.is_none()
             && n.link.is_none()
+            && n.detail.is_empty()
             && n.comment.is_empty()
             && (self.edges.iter().any(|e| e.from == n.id || e.to == n.id)
                 || self.groups.iter().any(|g| g.members.contains(&n.id))

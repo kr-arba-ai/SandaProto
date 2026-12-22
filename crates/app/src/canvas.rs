@@ -87,7 +87,7 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
             if scene.nodes.len() != doc.nodes.len() || scene.edges.len() != doc.edges.len() || scene.groups.len() != doc.groups.len() {
                 return String::new();
             }
-            f(&Art { doc, scene: &scene, look: &look, scope: focus.get() })
+            f(&Art { doc, scene: &scene, look: &look, scope: focus.get(), badges: true })
         })
     };
     let under = Memo::new(move |_| art(&|a| a.under()));
@@ -107,9 +107,6 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
 
     // 고른 것과 도우미 선
     let marks = Memo::new(move |_| {
-        if show_only {
-            return String::new();
-        }
         let (scene, l, k) = (ed.scene.get(), look.get(), ed.view.with(|v| v.k));
         let ink = l.ink.hex();
         let mut o = String::new();
@@ -119,6 +116,10 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
                 r.min.x, r.min.y, r.w(), r.h(), w / k
             )
         };
+        if show_only {
+            let id = hover.get().or(ed.detail.get());
+            return id.and_then(|id| ed.doc.with(|d| d.index(&id))).and_then(|i| scene.nodes.get(i)).map(|b| frame(b.rect().grow(8.0), &ink, 2.5, "")).unwrap_or_default();
+        }
         ed.doc.with(|d| {
             let boxed = |id: &String| d.index(id).and_then(|i| scene.nodes.get(i)).map(|b| b.rect().grow(7.0));
             for p in ed.peers.get() {
@@ -200,6 +201,7 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
 
     let down = move |e: PointerEvent| {
         close_pops();
+        ed.hold();
         let s = local(e.client_x(), e.client_y());
         let p = world(s);
         pressed.set_value(s);
@@ -230,8 +232,16 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
             }
             return;
         }
+        if let Some(id) = badge_at(&doc, &scene, p) {
+            ed.sel.set(Sel::Nodes(vec![id.clone()]));
+            return ed.detail.set(Some(id));
+        }
         if let Some(i) = scene.node_at(p) {
             let id = doc.nodes[i].id.clone();
+            // 자세히 보기를 펴 둔 채 다른 노드를 누르면 그 노드로 넘어간다.
+            if ed.detail.with_untracked(|d| d.is_some()) {
+                ed.detail.set(Some(id.clone()));
+            }
             let mut ids = ed.sel.get_untracked().node_ids().to_vec();
             match (ids.iter().position(|x| *x == id), more) {
                 (Some(at), true) => {
@@ -268,6 +278,10 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
         match drag.get_untracked() {
             Drag::None => {
                 if show_only {
+                    let id = scene.node_at(p).and_then(|i| ed.doc.with_untracked(|d| d.nodes.get(i).filter(|n| has_more(n)).map(|n| n.id.clone())));
+                    if hover.get_untracked() != id {
+                        hover.set(id);
+                    }
                     return;
                 }
                 // 손잡이로 옮겨 가는 동안에도 사라지지 않게 조금 넓게 본다.
@@ -393,11 +407,10 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
                 }
             }
             Drag::Pan { .. } if show_only && still && e.button() == 0 => {
-                let link = ed.scene.get_untracked().node_at(p).and_then(|i| ed.doc.with_untracked(|d| d.nodes[i].link.clone()));
-                match link {
-                    Some(url) => {
-                        let _ = js::window().open_with_url_and_target_and_features(&url, "_blank", "noopener");
-                    }
+                let hit = ed.scene.get_untracked().node_at(p).and_then(|i| ed.doc.with_untracked(|d| d.nodes.get(i).filter(|n| has_more(n)).map(|n| n.id.clone())));
+                match hit {
+                    Some(id) => ed.look_into(&id),
+                    None if ed.detail.get_untracked().is_some() => ed.close_detail(),
                     None => ed.next(),
                 }
             }
@@ -425,6 +438,7 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
 
     let wheel = move |e: WheelEvent| {
         e.prevent_default();
+        ed.hold();
         let unit = if e.delta_mode() == 1 { 32.0 } else { 1.0 };
         let (dx, dy) = (e.delta_x() as f32 * unit, e.delta_y() as f32 * unit);
         if e.shift_key() {
@@ -529,7 +543,7 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
     };
     view! {
         <div node_ref=root class="canvas" class:panning=move || space.get() || matches!(drag.get(), Drag::Pan { .. }) class:recording=move || ed.recording.get()
-            class:clean=show_only style=grid
+            class:clean=show_only class:pointing=move || show_only && hover.with(|h| h.is_some()) style=grid
             on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=up on:dblclick=double
             on:pointerleave=move |_| { ed.cursor.set(None); hover.set(None) }
             on:contextmenu=|e| e.prevent_default()
@@ -548,6 +562,15 @@ pub fn Canvas(ed: Ed, #[prop(optional)] show_only: bool) -> impl IntoView {
             {(!show_only).then(|| view! { <LabelEditor ed /> })}
         </div>
     }
+}
+
+/// 눌러서 더 볼 것이 있는 노드인가.
+pub fn has_more(n: &Node) -> bool {
+    !n.detail.is_empty() || n.link.is_some()
+}
+
+fn badge_at(d: &Document, s: &Scene, p: Pt) -> Option<String> {
+    d.nodes.iter().zip(&s.nodes).rev().find(|(n, b)| !n.detail.is_empty() && scene::detail_badge(n.kind, &b.rect()).dist(p) < 13.0).map(|(n, _)| n.id.clone())
 }
 
 pub fn peer_color(conn: u32) -> String {

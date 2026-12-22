@@ -143,6 +143,11 @@ pub fn typing() -> bool {
     })
 }
 
+/// 움직임을 줄여 달라고 설정한 사람인가.
+pub fn calm() -> bool {
+    window().match_media("(prefers-reduced-motion: reduce)").ok().flatten().is_some_and(|m| m.matches())
+}
+
 pub fn blur() {
     if let Some(e) = document().active_element().and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
         let _ = e.blur();

@@ -303,6 +303,7 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Document {
                 icon: pick(&b.icon, &o.icon, &t.icon),
                 image: pick(&b.image, &o.image, &t.image),
                 link: pick(&b.link, &o.link, &t.link),
+                detail: pick(&b.detail, &o.detail, &t.detail),
                 pos: pick(&b.pos, &o.pos, &t.pos),
                 size: pick(&b.size, &o.size, &t.size),
                 comment: pick(&b.comment, &o.comment, &t.comment),

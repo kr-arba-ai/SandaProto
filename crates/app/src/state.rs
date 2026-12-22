@@ -138,6 +138,8 @@ pub struct Ed {
     /// 기록을 시작할 때 처음 누른 노드
     pub record_from: RwSignal<Option<String>>,
     pub editing: RwSignal<Option<Sel>>,
+    /// 자세히 보고 있는 노드
+    pub detail: RwSignal<Option<String>>,
 
     pub scope: RwSignal<Scope>,
     pub t: RwSignal<f32>,
@@ -148,6 +150,7 @@ pub struct Ed {
     pub stepping: RwSignal<bool>,
     stop_at: StoredValue<Option<f32>>,
     loop_id: StoredValue<u32>,
+    glide_id: StoredValue<u32>,
 
     pub view: RwSignal<View>,
     /// 화면을 문서에 맞추라는 신호
@@ -188,6 +191,7 @@ impl Ed {
             recording: RwSignal::new(false),
             record_from: RwSignal::new(None),
             editing: RwSignal::new(None),
+            detail: RwSignal::new(None),
             scope,
             t: RwSignal::new(0.0),
             playing: RwSignal::new(false),
@@ -196,6 +200,7 @@ impl Ed {
             stepping: RwSignal::new(false),
             stop_at: StoredValue::new(None),
             loop_id: StoredValue::new(0),
+            glide_id: StoredValue::new(0),
             view: RwSignal::new(View { x: 0.0, y: 0.0, k: 1.0 }),
             refit: RwSignal::new(0),
             undo: RwSignal::new(vec![]),
@@ -267,6 +272,9 @@ impl Ed {
             };
             if next != sel {
                 self.sel.set(next);
+            }
+            if self.detail.get_untracked().is_some_and(|id| d.node(&id).is_none()) {
+                self.detail.set(None);
             }
             let alive = |id: &u32| d.proc(*id).is_some();
             if !self.proc.get_untracked().as_ref().is_some_and(alive) {
@@ -609,7 +617,61 @@ impl Ed {
         let max = if self.mode.get_untracked() == Mode::Present { 2.2 } else { 1.35 };
         let k = (aw / b.w().max(1.0)).min(ah / b.h().max(1.0)).clamp(0.08, max);
         let c = b.center();
-        self.view.set(View { x: left + aw / 2.0 - c.x * k, y: top + ah / 2.0 - c.y * k, k });
+        self.glide(View { x: left + aw / 2.0 - c.x * k, y: top + ah / 2.0 - c.y * k, k }, (w / 2.0, h / 2.0));
+    }
+
+    /// 화면을 부드럽게 옮긴다. 처음 열 때는 조금 멀리서 다가온다.
+    fn glide(&self, to: View, middle: (f32, f32)) {
+        self.hold();
+        let id = self.glide_id.get_value();
+        let mut from = self.view.get_untracked();
+        if from == (View { x: 0.0, y: 0.0, k: 1.0 }) {
+            let f = 0.86;
+            from = View { x: middle.0 - (middle.0 - to.x) * f, y: middle.1 - (middle.1 - to.y) * f, k: to.k * f };
+        }
+        if js::calm() {
+            return self.view.set(to);
+        }
+        self.glide_step(id, js::now(), from, to);
+    }
+    fn glide_step(self, id: u32, start: f64, a: View, b: View) {
+        let t = (((js::now() - start) / 420.0) as f32).clamp(0.0, 1.0);
+        let e = 1.0 - (1.0 - t).powi(4);
+        let mix = |a: f32, b: f32| a + (b - a) * e;
+        self.view.set(if t >= 1.0 { b } else { View { x: mix(a.x, b.x), y: mix(a.y, b.y), k: mix(a.k, b.k) } });
+        if t < 1.0 {
+            request_animation_frame(move || {
+                if self.glide_id.try_get_value() == Some(id) {
+                    self.glide_step(id, start, a, b);
+                }
+            });
+        }
+    }
+    /// 손으로 화면을 잡으면 움직이던 것을 멈춘다.
+    pub fn hold(&self) {
+        self.glide_id.update_value(|i| *i += 1);
+    }
+
+    /// 발표 중에 노드로 다가가 세부 내용을 편다.
+    pub fn look_into(&self, id: &str) {
+        self.playing.set(false);
+        self.detail.set(Some(id.into()));
+        let Some(c) = self.doc.with_untracked(|d| d.index(id)).and_then(|i| self.scene.with_untracked(|s| s.nodes.get(i).map(|n| n.c))) else { return };
+        let Some(e) = js::document().query_selector(".canvas").ok().flatten() else { return };
+        let (w, h) = (e.client_width() as f32, e.client_height() as f32);
+        // 글이 펴지는 오른쪽을 비워 둔다.
+        let x = if w > 900.0 { (w - 460.0) / 2.0 } else { w / 2.0 };
+        let k = (self.view.get_untracked().k * 1.25).clamp(1.1, 2.4);
+        let y = if w > 900.0 { h * 0.42 } else if w > 720.0 { h * 0.3 } else { h * 0.26 };
+        self.glide(View { x: x - c.x * k, y: y - c.y * k, k }, (w / 2.0, h / 2.0));
+    }
+    pub fn close_detail(&self) {
+        if self.detail.get_untracked().is_some() {
+            self.detail.set(None);
+            if self.mode.get_untracked() == Mode::Present {
+                self.refit.update(|n| *n += 1);
+            }
+        }
     }
     pub fn zoom_at(&self, x: f32, y: f32, factor: f32) {
         self.view.update(|v| {

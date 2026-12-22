@@ -140,6 +140,11 @@ pub fn port(kind: Kind, r: &Rect, side: Side, off: f32) -> Pt {
     c + side.normal() * depth + along
 }
 
+/// 세부 내용이 있다는 표시가 놓이는 곳.
+pub fn detail_badge(kind: Kind, r: &Rect) -> Pt {
+    port(kind, r, Side::Top, r.w() / 2.0 - 16.0)
+}
+
 /// 3차 베지에 곡선 하나로 된 선 경로.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Route {

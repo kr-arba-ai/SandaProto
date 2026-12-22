@@ -2,6 +2,7 @@
 
 use crate::canvas::Canvas;
 use crate::dock::{clock, PlayOptions, Transport};
+use crate::detail::{at_hand, Detail};
 use crate::js;
 use crate::panel::step_text;
 use crate::state::*;
@@ -66,15 +67,31 @@ pub fn Present(ed: Ed) -> impl IntoView {
     let seeking = RwSignal::new(false);
     ed.refit.update(|n| *n += 1);
     let leave = move || {
+        ed.detail.set(None);
         ed.playing.set(false);
         ed.mode.set(Mode::Edit);
         ed.refit.update(|n| *n += 1);
+    };
+    let near = Memo::new(move |_| ed.showing().then(|| at_hand(ed)).flatten());
+    let peek = move || match (ed.detail.get_untracked(), near.get_untracked()) {
+        (Some(_), _) => ed.close_detail(),
+        (_, Some((id, _))) => ed.look_into(&id),
+        _ => {}
     };
     let keys = window_event_listener(ev::keydown, move |e| {
         if js::typing() || e.ctrl_key() || e.meta_key() || e.alt_key() {
             return;
         }
-        match e.key().as_str() {
+        let key = e.key();
+        // 자세히 보기가 펴져 있으면 Esc는 그것만 닫는다.
+        if key == "Escape" && ed.detail.get_untracked().is_some() {
+            return;
+        }
+        if matches!(key.as_str(), " " | "ArrowRight" | "PageDown" | "Enter" | "ArrowLeft" | "PageUp" | "Home" | "End") {
+            ed.close_detail();
+        }
+        match key.as_str() {
+            "d" | "D" | "ㅇ" => peek(),
             " " => {
                 e.prevent_default();
                 ed.toggle()
@@ -99,6 +116,7 @@ pub fn Present(ed: Ed) -> impl IntoView {
     view! {
         <div class="present">
             <Canvas ed show_only=true />
+            <Detail ed />
             <header>
                 <h1>{move || ed.doc.with(|d| d.title.clone())}</h1>
                 <Show when=move || procs.with(|p| p.len() > 1)>
@@ -139,6 +157,9 @@ pub fn Present(ed: Ed) -> impl IntoView {
                 <Show when=move || ed.showing() fallback=move || view! {
                     <div class="captions ready"><button class="b primary big" on:click=move |_| ed.play()>{icon("play")}"시작하기"</button></div>
                 }><Captions ed /></Show>
+                {move || near.get().filter(|_| ed.detail.with(|d| d.is_none())).map(|(_, name)| view! {
+                    <button class="b peek" title="자세히 보기 (D)" on:click=move |_| peek()>{icon("list")}{format!("{name} 자세히 보기")}</button>
+                })}
                 <div class="controls">
                     <Transport ed />
                     <div class="track" node_ref=track role="slider" aria-label="재생 위치" aria-valuenow=move || ed.t.get() as i32 aria-valuemax=move || ed.total() as i32
