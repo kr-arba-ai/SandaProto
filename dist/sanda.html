@@ -6,9 +6,9 @@
 <title>산다</title>
 <style id="sanda-style">/* 화면의 틀은 먹색 하나로 그린다. 색은 절차의 것이다. */
 :root {
-  --base: #e6e9ee; --bg: #f6f7f9; --panel: #fff; --soft: #f0f2f5; --press: #e3e6ec; --edge: #dde1e8; --ink: #10131a; --muted: #5a6372; --faint: #8f98a7;
+  --base: #f0f4ff; --bg: #fbfcff; --panel: #fff; --soft: #f1f4fa; --press: #e2e7f2; --edge: #dce2ee; --ink: #10131a; --muted: #5a6372; --faint: #8f98a7;
   --bad: #b3261e; --bad-bg: #fdecea; --on-ink: #fff; --go: #2f6bff;
-  --shade: 0 2px 4px #10131a0f, 0 18px 48px #10131a2e; --lift: 0 1px 2px #10131a12, 0 8px 24px #10131a17;
+  --shade: 0 2px 4px #10131a0f, 0 18px 48px #10131a2e; --lift: 0 1px 2px #1b2a5a12, 0 8px 24px #1b2a5a17;
   --spring: linear(0, .36 10%, .86 24%, 1.07 38%, 1.05 50%, .99 72%, 1); --out: cubic-bezier(.16, 1, .3, 1);
   --font: Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif;
   --mono: "D2Coding", "Cascadia Mono", Consolas, Menlo, "Noto Sans Mono CJK KR", monospace;
@@ -140,9 +140,9 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .login.gone::after { transform: none; transition: transform .56s cubic-bezier(.6, 0, .9, .5); }
 
 /* 문서 목록 */
-.library { height: 100%; display: grid; grid-template-columns: 244px minmax(0, 1fr); gap: 12px; padding: 12px 0 0 12px; }
+.library { height: 100%; display: grid; grid-template-columns: 244px minmax(0, 1fr); padding: 12px 0 0 12px; }
 .library.dropping .shelf { outline: 3px dashed var(--ink); outline-offset: -12px; }
-.nav { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 22px 12px 12px; background: var(--panel); border-radius: 26px; min-height: 0; overflow: auto; }
+.nav { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 22px 12px 12px; background: var(--panel); border-radius: 26px; box-shadow: var(--lift); min-height: 0; overflow: auto; }
 .nav .brand { padding: 0 10px 14px; font-size: 40px; line-height: 1; letter-spacing: -.06em; }
 .nav h2 { font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 10px; }
 .nav li button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 14px; transition: background .15s; }
@@ -151,7 +151,7 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .nav li button.on small { color: inherit; opacity: .7; }
 .nav li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav .me { padding: 0 4px; }
-.shelf { overflow: auto; padding: 0 12px 48px 0; }
+.shelf { overflow: auto; padding: 0 12px 48px; }
 .shelf > header { position: relative; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 58px; margin-bottom: 8px; padding: 0 6px 0 12px; }
 .shelf h2, .space-name { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
 .space-name { border-color: transparent; background: none; padding: 2px 8px; margin-left: -8px; field-sizing: content; max-width: 400px; }
@@ -169,12 +169,12 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--ink); }
 .hero kbd { margin-left: 8px; }
 .hero kbd:first-child { margin-left: 0; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 26px 18px; }
-.card { animation: rise .6s var(--out) backwards; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
+.card { background: var(--panel); border-radius: 28px; padding: 8px 8px 10px; box-shadow: var(--lift); animation: rise .6s var(--out) backwards; }
 .card:nth-child(2) { animation-delay: .06s; } .card:nth-child(3) { animation-delay: .12s; } .card:nth-child(4) { animation-delay: .18s; } .card:nth-child(n+5) { animation-delay: .24s; }
-.card .open { display: block; width: 100%; border-radius: 24px; perspective: 900px; }
-.thumb { --x: 0; --y: 0; display: grid; place-items: center; aspect-ratio: 16 / 10; padding: 6px; border-radius: 24px; overflow: hidden; color: var(--muted); background: color-mix(in srgb, var(--c, var(--faint)) 15%, var(--panel)); transition: transform .5s var(--out), box-shadow .3s, background .3s; }
-.thumb:hover { background: color-mix(in srgb, var(--c, var(--faint)) 24%, var(--panel)); transform: rotateX(calc(var(--y) * -11deg)) rotateY(calc(var(--x) * 11deg)) translateY(-4px); box-shadow: 0 18px 40px color-mix(in srgb, var(--c, #10131a) 28%, transparent); transition-duration: .12s, .3s, .3s; }
+.card .open { display: block; width: 100%; border-radius: 21px; perspective: 900px; }
+.thumb { --x: 0; --y: 0; display: grid; place-items: center; aspect-ratio: 16 / 10; padding: 6px; border-radius: 21px; overflow: hidden; color: var(--muted); background: color-mix(in srgb, var(--c, var(--faint)) 13%, var(--panel)); transition: transform .5s var(--out), box-shadow .3s, background .3s; }
+.thumb:hover { background: color-mix(in srgb, var(--c, var(--faint)) 22%, var(--panel)); transform: rotateX(calc(var(--y) * -11deg)) rotateY(calc(var(--x) * 11deg)) translateY(-4px); box-shadow: 0 18px 40px color-mix(in srgb, var(--c, #10131a) 28%, transparent); transition-duration: .12s, .3s, .3s; }
 .thumb i { font-style: normal; }
 .thumb img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 .card .row { padding: 10px 2px 0 8px; }
@@ -510,7 +510,7 @@ progress { flex: 1; accent-color: var(--ink); }
   .library { grid-template-rows: auto minmax(0, 1fr); padding: 8px 8px 0; gap: 8px; }
   .nav { max-height: 34vh; margin: 0; padding: 14px 10px 10px; }
   .nav .brand { font-size: 28px; padding-bottom: 4px; }
-  .shelf { padding: 0 0 40px; }
+  .shelf { padding: 0 4px 40px; }
   .hero { border-radius: 24px; margin-bottom: 20px; }
   .hero { grid-template-columns: minmax(0, 1fr); padding-bottom: 230px; }
   .hero form { padding: 26px 22px 0; }
