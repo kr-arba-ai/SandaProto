@@ -592,16 +592,8 @@ fn Thumb(server: bool, id: String) -> impl IntoView {
     });
     // 첫 절차의 색이 그 문서의 색이 된다.
     let tint = move || doc.with(|d| d.as_ref().and_then(|d| d.procs.first()).map(|p| format!("--c:{}", ui.look().accent(p.color).hex())));
-    let tilt = move |e: web_sys::PointerEvent| {
-        let Some(t) = e.current_target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) else { return };
-        let r = t.get_bounding_client_rect();
-        let s = web_sys::HtmlElement::style(&t);
-        let part = |v: i32, a: f64, len: f64| ((v as f64 - a) / len.max(1.0) - 0.5).clamp(-0.5, 0.5);
-        let _ = s.set_property("--x", &format!("{:.3}", part(e.client_x(), r.left(), r.width())));
-        let _ = s.set_property("--y", &format!("{:.3}", part(e.client_y(), r.top(), r.height())));
-    };
     view! {
-        <span class="thumb" style=tint on:pointermove=tilt on:pointerenter=move |_| hover.set(true) on:pointerleave=move |_| hover.set(false)>
+        <span class="thumb" style=tint on:pointerenter=move |_| hover.set(true) on:pointerleave=move |_| hover.set(false)>
             {move || doc.with(|d| d.as_ref().map(|d| if d.nodes.is_empty() {
                 view! { <i>"빈 문서"</i> }.into_any()
             } else {
